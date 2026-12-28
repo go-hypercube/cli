@@ -38,8 +38,7 @@ jobs:
         with:
           go-version-file: "./go.mod"
           cache-dependency-path: "./go.sum"
-          # The CLI scaffold has no dependencies or go.sum yet.
-          cache: false
+          cache: true
 
       - name: Download dependencies
         run: go mod download
@@ -58,8 +57,7 @@ jobs:
         with:
           go-version-file: "./go.mod"
           cache-dependency-path: "./go.sum"
-          # The CLI scaffold has no dependencies or go.sum yet.
-          cache: false
+          cache: true
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
