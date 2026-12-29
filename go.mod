@@ -1,3 +1,5 @@
 module github.com/go-hypercube/cli
 
-go 1.26.3
+go 1.27.3
+
+require golang.org/x/mod v0.41.0
