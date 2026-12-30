@@ -56,7 +56,7 @@ their own IO.
 
 ## Verification and release
 
-Run make fmt, make test, make lint, make ci-check, make ci-test, and
+Run make fmt, make test, make lint, and
 `go test -race -count=1 -timeout=5m ./...`.
 
 For generated-project compilation and SQLite lifecycle checks:
