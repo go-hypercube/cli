@@ -43,8 +43,18 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Checkout framework for generated-project integration
+        uses: actions/checkout@v7
+        with:
+          repository: go-hypercube/go-hypercube
+          ref: 9175bfe4befc9e03f5ad7b4c1ac056f7d03d904a
+          path: .framework
       - name: Run tests with race
         run: go test -race -count=1 -timeout=5m -v ./...
+      - name: Exercise generated projects against the pinned framework
+        env:
+          HYPERCUBE_FRAMEWORK_DIR: ${{ github.workspace }}/.framework
+        run: go test -race -count=1 -timeout=10m -v ./internal/starter -run 'TestGeneratedProjects|TestGeneratedOutbox'
 
   lint:
     needs: approval

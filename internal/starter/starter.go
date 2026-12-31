@@ -46,6 +46,8 @@ type Manifest struct {
 
 // Options contains explicit generation decisions, never inferred driver defaults.
 type Options struct {
+	// Outbox enables explicit encrypted transactional dispatch configuration.
+	Outbox bool
 	// Module is the application's Go module path.
 	Module string
 	// Database, Cache, Queue, and Storage select generated adapters.
@@ -56,6 +58,9 @@ type Options struct {
 
 // Validate rejects incompatible selections before filesystem changes.
 func (o Options) Validate() error {
+	if o.Outbox && (o.Database == "none" || o.Queue == "none") {
+		return errors.New("outbox requires a SQL database and queue")
+	}
 	if err := module.CheckPath(o.Module); err != nil {
 		return fmt.Errorf("module: %w", err)
 	}
@@ -222,6 +227,7 @@ return explicit errors. Seeders, jobs and commands are registered automatically.
 Mount handlers in routes/web.go or routes/api.go with your chosen method and path.
 Use make command NAME=SendReport ARGS=your-name to forward command arguments.
 Use make worker to consume jobs dispatched to the default queue.
+Outbox-enabled projects require a persistent keyring and a separate hypercube outbox relay process. Use hypercube migrate up to create its schema.
 The registries start empty. Keep Registry as an explicit slice literal return for
 safe generator edits. Manifest version 2 records SQL and queue capabilities;
 regenerate older demo projects. A failed or interrupted generator retains its lock;

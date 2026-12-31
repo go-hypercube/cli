@@ -50,7 +50,7 @@ func Views()(fs.FS,error){return fs.Sub(files,"views")}
 		"app/services/doc.go":           "// Package services contains application services registered in bootstrap.RegisterProviders.\npackage services\n",
 		"storage/app/.gitkeep":          "", "storage/logs/.gitkeep": "", "tests/.gitkeep": "",
 		"Makefile": `NAME ?=
-.PHONY: serve routes migrate rollback seed worker command make-migration make-seeder make-handler make-job make-command build
+.PHONY: outbox-relay outbox-status serve routes migrate rollback seed worker command make-migration make-seeder make-handler make-job make-command build
 serve:
 	hypercube serve
 routes:
@@ -61,6 +61,10 @@ rollback:
 	hypercube migrate rollback
 seed:
 	hypercube seed
+outbox-relay:
+	hypercube outbox relay
+outbox-status:
+	hypercube outbox status
 worker:
 	hypercube worker
 command:
@@ -208,6 +212,29 @@ func Load(envPath string)(Config,error){
  c.Storage.Bucket=values.ReadString("S3_BUCKET")
  c.Storage.Endpoint=values.ReadString("S3_ENDPOINT")
 `
+	if o.Outbox {
+		files["config/outbox.go"] = `// Package config contains application-owned persistent outbox settings.
+package config
+// OutboxSettings selects the durable scope and immutable encryption keyring.
+type OutboxSettings struct {
+ // Scope isolates this application's records.
+ Scope string
+ // ActiveKeyID selects the key used for new intents.
+ ActiveKeyID string
+ // Keys maps IDs to persistent 32-byte secrets.
+ Keys map[string][]byte
+}
+`
+		source = strings.Replace(source, `import("encoding/base64"`, `import("encoding/json";"encoding/base64"`, 1)
+		source = strings.Replace(source, "type Config struct {", "type Config struct {\n // Outbox configures encrypted transactional dispatch.\n Outbox OutboxSettings", 1)
+		source += ` c.Outbox.Scope=values.ReadString("OUTBOX_SCOPE");c.Outbox.ActiveKeyID=values.ReadString("OUTBOX_ACTIVE_KEY_ID")
+ if c.Outbox.Scope==""||c.Outbox.ActiveKeyID==""{return c,errors.New("OUTBOX_SCOPE and OUTBOX_ACTIVE_KEY_ID are required")}
+ if err:=json.Unmarshal([]byte(values.ReadString("OUTBOX_KEYS")),&c.Outbox.Keys);err!=nil{return c,errors.New("OUTBOX_KEYS must be a JSON map of base64 secrets")}
+ if len(c.Outbox.Keys)==0{return c,errors.New("OUTBOX_KEYS requires persistent keys")}
+ for _,key:=range c.Outbox.Keys{if len(key)!=32{return c,errors.New("OUTBOX_KEYS requires 32-byte secrets")}}
+ if _,ok:=c.Outbox.Keys[c.Outbox.ActiveKeyID];!ok{return c,errors.New("OUTBOX_ACTIVE_KEY_ID is missing from OUTBOX_KEYS")}
+ `
+	}
 	for _, pair := range []struct {
 		needed     bool
 		field, key string

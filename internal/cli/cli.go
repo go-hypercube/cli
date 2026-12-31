@@ -22,7 +22,7 @@ import (
 // Run handles tool commands or forwards project commands to a fresh binary.
 func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		_, err := fmt.Fprintln(out, "hypercube new <directory> --module <module> --database <driver> --cache <driver> --queue <driver> --storage <driver>\nhypercube [--project <directory>] [--shutdown-timeout 2m] [--build-timeout 5m] <serve|migrate|seed|worker|routes|command|schedule> [arguments]\nProject commands accept --help. new uses a wizard when input is a terminal.")
+		_, err := fmt.Fprintln(out, "hypercube new <directory> --module <module> --database <driver> --cache <driver> --queue <driver> --storage <driver> [--outbox]\nhypercube [--project <directory>] [--shutdown-timeout 2m] [--build-timeout 5m] <serve|migrate|seed|worker|outbox|routes|command|schedule> [arguments]\nProject commands accept --help. new uses a wizard when input is a terminal.")
 		return err
 	}
 	if args[0] == "new" {
@@ -47,7 +47,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.W
 		return errors.New("timeouts must be positive")
 	}
 	switch args[0] {
-	case "make", "serve", "migrate", "seed", "worker", "routes", "command", "schedule":
+	case "outbox", "make", "serve", "migrate", "seed", "worker", "routes", "command", "schedule":
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
@@ -138,6 +138,7 @@ func create(ctx context.Context, args []string, in io.Reader, out io.Writer) err
 	f := flag.NewFlagSet("new", flag.ContinueOnError)
 	f.SetOutput(out)
 	var options starter.Options
+	f.BoolVar(&options.Outbox, "outbox", false, "enable encrypted transactional outbox (requires SQL and queue)")
 	f.StringVar(&options.Module, "module", "", "Go module path")
 	f.StringVar(&options.Database, "database", "", "none, sqlite, postgres, mysql")
 	f.StringVar(&options.Cache, "cache", "", "memory, sql, redis, valkey")
@@ -195,6 +196,28 @@ func create(ctx context.Context, args []string, in io.Reader, out io.Writer) err
 			return fmt.Errorf("read %s: %w", field.name, e)
 		}
 		*field.value = strings.TrimSpace(line)
+	}
+	explicitOutbox := false
+	f.Visit(func(flag *flag.Flag) {
+		if flag.Name == "outbox" {
+			explicitOutbox = true
+		}
+	})
+	if terminal && !explicitOutbox && options.Database != "none" && options.Queue != "none" {
+		if _, err := fmt.Fprint(out, "Enable transactional outbox? [y/N]: "); err != nil {
+			return err
+		}
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case "y", "yes":
+			options.Outbox = true
+		case "", "n", "no":
+		default:
+			return errors.New("outbox choice must be yes or no")
+		}
 	}
 	if err := starter.Generate(destination, options); err != nil {
 		return err

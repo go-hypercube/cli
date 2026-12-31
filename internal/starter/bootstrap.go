@@ -45,6 +45,14 @@ func bootstrap(o Options) (string, string, string, error) {
 		code += fmt.Sprintf(` db,err:=sql.Open(%q,cfg.Database.DSN);if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return db.Close()});ping,cancel:=context.WithTimeout(ctx,5*time.Second);err=db.PingContext(ping);cancel();if err!=nil{return nil,err};op.Database=db;op.DatabaseDialect=database.%s
  `, driver, dialect)
 	}
+	if o.Outbox {
+		imports["github.com/go-hypercube/go-hypercube/outbox"] = ""
+		imports["github.com/go-hypercube/go-hypercube/job/payload"] = ""
+		code += ` protector,err:=payload.New(payload.Options{ActiveKeyID:cfg.Outbox.ActiveKeyID,Keys:cfg.Outbox.Keys});if err!=nil{return nil,err};op.JobPayloadEncryption=protector
+ outboxStore,err:=outbox.New(db,op.DatabaseDialect,cfg.Outbox.Scope,protector);if err!=nil{return nil,err};op.Outbox=outboxStore;infrastructure=append(infrastructure,outboxStore.Migrate)
+ `
+		env += "OUTBOX_SCOPE=" + o.Module + "\nOUTBOX_ACTIVE_KEY_ID=primary\nOUTBOX_KEYS={}\n"
+	}
 	if o.Cache == "redis" || o.Queue == "redis" {
 		imports["github.com/redis/go-redis/v9"] = "redis"
 		code += ` redisOptions,err:=redis.ParseURL(cfg.Cache.RedisURL);if err!=nil{return nil,errors.New("REDIS_URL: invalid connection options")};redisClient:=redis.NewClient(redisOptions);closers=append(closers,func(context.Context)error{return redisClient.Close()})

@@ -99,3 +99,24 @@ and `make worker` after implementation. SQL and views are embedded on rebuild.
 Configuration lives in config/*.go. config.Load combines Go defaults, optional
 .env and environment overrides before opening connections. bootstrap/drivers owns
 selected adapters; bootstrap/providers.go registers application providers.
+
+### Transactional outbox projects
+
+Use `hypercube new <directory> ... --outbox` with an explicit SQL database and
+queue selection. The wizard offers the same opt-in when those dependencies are
+selected. Generated configuration requires `OUTBOX_SCOPE`,
+`OUTBOX_ACTIVE_KEY_ID`, and `OUTBOX_KEYS` (a JSON object mapping IDs to
+base64-encoded persistent 32-byte keys). Blank example keys intentionally fail
+startup. Load real keys from your secret manager; startup never generates keys or
+reuses the HTTP APP_KEY. Keep old keys during rotation while recoverable intents
+or queued encrypted payloads still need them.
+
+Run `hypercube migrate up` explicitly, then run `hypercube outbox relay` alongside
+queue workers. `outbox status --json`, `outbox status --id ID`, `outbox retry ID`,
+and `outbox prune --older-than 168h --limit 256 --force` provide scoped operations.
+Existing projects can wire the store through bootstrap and its infrastructure
+migration callback without regenerating their application.
+
+Until these coordinated changes are published, pass `--framework-version` with a
+revision containing both the transactional outbox and its console integration.
+CI pins and tests that exact framework revision when building generated projects.
