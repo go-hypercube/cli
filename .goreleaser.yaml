@@ -1,0 +1,42 @@
+version: 2
+
+project_name: hypercube
+
+builds:
+  - id: linux
+    main: ./cmd/hypercube
+    binary: hypercube
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath, -mod=readonly]
+    ldflags: [-s -w]
+    goos: [linux]
+    goarch: [amd64, arm64, riscv64]
+  - id: macos-windows
+    main: ./cmd/hypercube
+    binary: hypercube
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath, -mod=readonly]
+    ldflags: [-s -w]
+    goos: [darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "hypercube_{{ .Tag }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  use: github-native
+
+release:
+  name_template: "{{ .Tag }}"
+  prerelease: auto
+  use_existing_draft: true
+  replace_existing_artifacts: true

@@ -42,10 +42,14 @@ func TestOutboxSelection(t *testing.T) {
 // TestGeneratedOutbox exercises actual generated SQL, console and relay behavior.
 func TestGeneratedOutbox(t *testing.T) {
 	framework := os.Getenv("HYPERCUBE_FRAMEWORK_DIR")
-	if framework == "" {
+	published := os.Getenv("HYPERCUBE_TEST_PUBLISHED") == "1"
+	if framework == "" && !published {
 		t.Skip("set HYPERCUBE_FRAMEWORK_DIR")
 	}
 	o := testOptions()
+	if published {
+		o.FrameworkVersion = FrameworkVersion
+	}
 	o.Database = "sqlite"
 	o.Queue = "sql"
 	o.Outbox = true
@@ -65,7 +69,9 @@ func TestGeneratedOutbox(t *testing.T) {
 			t.Fatalf("go %v: %v\n%s", args, err, out)
 		}
 	}
-	run("mod", "edit", "-replace=github.com/go-hypercube/go-hypercube="+framework)
+	if !published {
+		run("mod", "edit", "-replace=github.com/go-hypercube/go-hypercube="+framework)
+	}
 	run("mod", "tidy")
 	if err := os.WriteFile(filepath.Join(directory, "bootstrap/outbox_test.go"), []byte(generatedOutboxTest), 0o644); err != nil {
 		t.Fatal(err)

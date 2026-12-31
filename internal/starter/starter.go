@@ -16,9 +16,8 @@ import (
 	"golang.org/x/mod/module"
 )
 
-// FrameworkVersion is set to a reviewed published console revision at release.
-// Development builds require --framework-version until that revision exists.
-const FrameworkVersion = "UNRELEASED"
+// FrameworkVersion pins the published console and Inspect runtime verified by generated-project tests.
+const FrameworkVersion = "v0.2.0"
 
 // Databases lists supported shared database dialects.
 var (
@@ -29,6 +28,8 @@ var (
 	Queues = []string{"none", "memory", "sql", "redis", "valkey", "rabbitmq", "sqs"}
 	// Storages lists supported disk adapters and the disabled choice.
 	Storages = []string{"none", "local", "s3"}
+	// InspectStores lists opt-in activity history backends.
+	InspectStores = []string{"memory", "sql"}
 )
 
 // Manifest identifies the generated project executable.
@@ -42,10 +43,22 @@ type Manifest struct {
 	// SQL and Queue record scaffolding capabilities.
 	SQL   bool `json:"sql"`
 	Queue bool `json:"queue"`
+	// Inspect identifies generated, runtime-disabled Inspect support.
+	Inspect bool `json:"inspect"`
+	// InspectStore selects generated history storage, never credentials.
+	InspectStore string `json:"inspect_store,omitempty"`
+	// Outbox identifies generated transactional dispatch support.
+	Outbox bool `json:"outbox"`
+	// Storage identifies the selected disk driver, including none.
+	Storage string `json:"storage"`
 }
 
 // Options contains explicit generation decisions, never inferred driver defaults.
 type Options struct {
+	// Inspect generates optional authenticated activity collection.
+	Inspect bool
+	// InspectStore selects memory (the default) or shared SQL history.
+	InspectStore string
 	// Outbox enables explicit encrypted transactional dispatch configuration.
 	Outbox bool
 	// Module is the application's Go module path.
@@ -58,6 +71,15 @@ type Options struct {
 
 // Validate rejects incompatible selections before filesystem changes.
 func (o Options) Validate() error {
+	if !o.Inspect && o.InspectStore != "" {
+		return errors.New("inspect store requires --inspect")
+	}
+	if o.Inspect && o.InspectStore != "" && !slices.Contains(InspectStores, o.InspectStore) {
+		return errors.New("inspect store must be memory or sql")
+	}
+	if o.InspectStore == "sql" && o.Database == "none" {
+		return errors.New("SQL inspect history requires a database")
+	}
 	if o.Outbox && (o.Database == "none" || o.Queue == "none") {
 		return errors.New("outbox requires a SQL database and queue")
 	}
@@ -75,8 +97,8 @@ func (o Options) Validate() error {
 	if o.Database == "none" && (o.Cache == "sql" || o.Queue == "sql") {
 		return errors.New("SQL cache and queue require a database")
 	}
-	if o.FrameworkVersion == "" || o.FrameworkVersion == FrameworkVersion {
-		return errors.New("console runtime is not released yet; --framework-version must identify a published revision containing console")
+	if o.FrameworkVersion == "" || o.FrameworkVersion == "UNRELEASED" {
+		return errors.New("--framework-version must identify a published framework revision containing console")
 	}
 	if err := module.Check("github.com/go-hypercube/go-hypercube", o.FrameworkVersion); err != nil {
 		return fmt.Errorf("framework version: %w", err)
@@ -138,6 +160,9 @@ func Render(o Options) (map[string]string, error) {
 	if err := o.Validate(); err != nil {
 		return nil, err
 	}
+	if o.Inspect && o.InspectStore == "" {
+		o.InspectStore = "memory"
+	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
@@ -150,7 +175,7 @@ func Render(o Options) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	manifest, _ := json.MarshalIndent(Manifest{Version: 2, Entry: "./cmd/app", Skeleton: 2, SQL: o.Database != "none", Queue: o.Queue != "none"}, "", "  ")
+	manifest, _ := json.MarshalIndent(Manifest{Version: 2, Entry: "./cmd/app", Skeleton: 2, SQL: o.Database != "none", Queue: o.Queue != "none", Inspect: o.Inspect, InspectStore: o.InspectStore, Outbox: o.Outbox, Storage: o.Storage}, "", "  ")
 	files := map[string]string{
 		".hypercube.json":              string(manifest) + "\n",
 		".gitignore":                   ".env\n/bin/\n/storage/app/*\n!/storage/app/.gitkeep\n/storage/logs/*\n!/storage/logs/.gitkeep\n*.lock\n*.db*\n",
@@ -165,6 +190,12 @@ func Render(o Options) (map[string]string, error) {
 	}
 	for name, content := range skeleton(o) {
 		files[name] = content
+	}
+	if o.Inspect {
+		for name, content := range inspectFiles(o) {
+			files[name] = content
+		}
+		files["README.md"] += inspectReadme(o)
 	}
 	for name, source := range files {
 		if strings.HasSuffix(name, ".go") {
@@ -229,7 +260,8 @@ Use make command NAME=SendReport ARGS=your-name to forward command arguments.
 Use make worker to consume jobs dispatched to the default queue.
 Outbox-enabled projects require a persistent keyring and a separate hypercube outbox relay process. Use hypercube migrate up to create its schema.
 The registries start empty. Keep Registry as an explicit slice literal return for
-safe generator edits. Manifest version 2 records SQL and queue capabilities;
+safe generator edits. Manifest version 2 records SQL, queue, storage, Inspect and
+outbox capabilities without credentials;
 regenerate older demo projects. A failed or interrupted generator retains its lock;
 inspect the component and registry before removing .hypercube-scaffold.lock.
 APP_KEY is a persistent, base64-encoded 32-byte secret. Keep .env private; configure

@@ -1,6 +1,9 @@
 package starter
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // skeleton supplies application-owned packages, including empty typed registries.
 func skeleton(o Options) map[string]string {
@@ -66,7 +69,7 @@ outbox-relay:
 outbox-status:
 	hypercube outbox status
 worker:
-	hypercube worker
+	hypercube worker --queue default
 command:
 	hypercube command run $(NAME) -- $(ARGS)
 make-migration:
@@ -233,6 +236,17 @@ type OutboxSettings struct {
  if len(c.Outbox.Keys)==0{return c,errors.New("OUTBOX_KEYS requires persistent keys")}
  for _,key:=range c.Outbox.Keys{if len(key)!=32{return c,errors.New("OUTBOX_KEYS requires 32-byte secrets")}}
  if _,ok:=c.Outbox.Keys[c.Outbox.ActiveKeyID];!ok{return c,errors.New("OUTBOX_ACTIVE_KEY_ID is missing from OUTBOX_KEYS")}
+ `
+	}
+	if o.Inspect {
+		files["config/inspect.go"] = inspectConfigTemplate
+		source = strings.Replace(source, "import(", "import(\"strings\";", 1)
+		source = strings.Replace(source, "type Config struct {", "type Config struct {\n // Inspect configures optional private developer history.\n Inspect InspectSettings", 1)
+		source += ` c.Inspect.Enabled,err=strconv.ParseBool(env.StringOr(values,"INSPECT_ENABLED","false"));if err!=nil{return c,errors.New("INSPECT_ENABLED: invalid boolean")}
+ c.Inspect.AccessKey=values.ReadString("INSPECT_ACCESS_KEY")
+ c.Inspect.Application=env.StringOr(values,"INSPECT_APPLICATION",` + fmt.Sprintf("%q", o.Module) + `)
+ if c.Inspect.Enabled&&len(c.Inspect.AccessKey)<16{return c,errors.New("INSPECT_ACCESS_KEY: requires a private value of at least 16 characters")}
+ if c.Inspect.Enabled&&(strings.TrimSpace(c.Inspect.Application)==""||len(c.Inspect.Application)>191){return c,errors.New("INSPECT_APPLICATION: requires a nonempty identity of at most 191 bytes")}
  `
 	}
 	for _, pair := range []struct {

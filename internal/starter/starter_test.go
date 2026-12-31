@@ -3,6 +3,7 @@ package starter
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -64,8 +65,13 @@ func TestGenerateProtectsDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatal(info.Mode())
+	if runtime.GOOS == "windows" {
+		// Windows exposes the read-only attribute, not Unix access permissions.
+		if info.Mode().Perm()&0o200 == 0 {
+			t.Fatalf("generated .env is read-only: %v", info.Mode())
+		}
+	} else if info.Mode().Perm() != 0o600 {
+		t.Fatalf("generated .env permissions = %v, want 0600", info.Mode())
 	}
 	if err := Generate(destination, o); err == nil {
 		t.Fatal("overwrote existing directory")
@@ -96,5 +102,18 @@ func TestSecretsAreIndependent(t *testing.T) {
 	}
 	if a[".env"] == b[".env"] {
 		t.Fatal("shared application key")
+	}
+}
+
+// TestPublishedFrameworkDefault verifies the reviewed default is usable without an override.
+func TestPublishedFrameworkDefault(t *testing.T) {
+	o := testOptions()
+	o.FrameworkVersion = FrameworkVersion
+	if _, err := Render(o); err != nil {
+		t.Fatalf("published default rejected: %v", err)
+	}
+	o.FrameworkVersion = "UNRELEASED"
+	if err := o.Validate(); err == nil {
+		t.Fatal("unreleased placeholder accepted")
 	}
 }

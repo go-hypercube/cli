@@ -43,18 +43,39 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Test release validation
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
       - name: Checkout framework for generated-project integration
         uses: actions/checkout@v7
         with:
           repository: go-hypercube/go-hypercube
-          ref: 9175bfe4befc9e03f5ad7b4c1ac056f7d03d904a
+          ref: v0.2.0
           path: .framework
       - name: Run tests with race
         run: go test -race -count=1 -timeout=5m -v ./...
       - name: Exercise generated projects against the pinned framework
         env:
           HYPERCUBE_FRAMEWORK_DIR: ${{ github.workspace }}/.framework
-        run: go test -race -count=1 -timeout=10m -v ./internal/starter -run 'TestGeneratedProjects|TestGeneratedOutbox'
+        run: go test -race -count=1 -timeout=10m -v ./internal/starter -run 'TestGeneratedProjects|TestGeneratedOutbox|TestGeneratedInspect'
+
+      - name: Exercise published generated dependencies without replacements
+        env:
+          HYPERCUBE_TEST_PUBLISHED: "1"
+        run: go test -race -count=1 -timeout=10m -v ./internal/starter -run 'TestGeneratedProjects|TestGeneratedOutbox|TestGeneratedInspect'
+
+  windows-runtime:
+    needs: approval
+    name: Windows runtime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: "./go.mod"
+          cache-dependency-path: "./go.sum"
+      - name: Exercise Windows process ownership and command behavior
+        run: go test -count=1 -timeout=5m ./...
 
   lint:
     needs: approval
@@ -78,7 +99,7 @@ jobs:
     name: CI
     # A rejected approval or skipped test job must not satisfy merge protection.
     if: ${{ always() }}
-    needs: [approval, test, lint]
+    needs: [approval, test, windows-runtime, lint]
     runs-on: ubuntu-latest
     defaults:
       run:
