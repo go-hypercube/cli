@@ -3,6 +3,25 @@
 Install with `go install github.com/go-hypercube/cli/cmd/hypercube@<revision>`.
 Go 1.27.3 or newer is required. The installed command uses the local Go compiler.
 
+Alternatively, download a prebuilt archive from [GitHub Releases](https://github.com/go-hypercube/cli/releases).
+Linux supports `amd64`, `arm64`, and `riscv64`; macOS (`darwin`) and Windows
+support `amd64` and `arm64`. Choose `amd64` for 64-bit Intel/AMD machines or
+`arm64` for Apple Silicon and other 64-bit ARM machines.
+
+Extract the `.tar.gz` (Linux/macOS) or `.zip` (Windows), then put `hypercube`
+or `hypercube.exe` in a directory on your `PATH`. Download `checksums.txt` from
+the same release and verify the archive before extracting:
+
+```sh
+sha256sum --ignore-missing --check checksums.txt  # Linux
+shasum -a 256 hypercube_v0.1.1_darwin_arm64.tar.gz  # macOS: compare with checksums.txt
+```
+
+On Windows, use `Get-FileHash .\hypercube_v0.1.1_windows_amd64.zip -Algorithm SHA256`
+in PowerShell and compare the result with `checksums.txt`.
+Prebuilt CLI binaries still need Go 1.27.3 or newer on `PATH` to generate and run
+projects. SQLite projects additionally require CGO and a C compiler.
+
 ## Terminal workspace
 
 Run `hypercube` in an interactive terminal, or use `hypercube tui` explicitly.
@@ -66,10 +85,12 @@ SQL cache/queue require a database. SQLite requires CGO. Generated adapters impo
 only selected modules and pin their published revisions. Edit bootstrap code to
 change drivers; there is no runtime driver switch or source rewriting.
 
-The generator refuses existing destinations. It writes a private .env with a new
+The generator refuses existing destinations. It writes a .env with a new
 application key, a safe .env.example, typed configuration, organized application packages, embedded welcome page and project
 instructions. Failed dependency/build checks preserve the project for recovery.
 External databases, buckets and queues must be provisioned separately.
+The .env has mode `0600` on Unix. Windows access is governed by inherited
+filesystem ACLs; use a project directory restricted to the intended account.
 
 ## Run project commands
 
@@ -94,6 +115,31 @@ up; status commands do not initialize them. Application/plugin hooks can perform
 their own IO.
 
 ## Verification and release
+
+The release workflow must be merged before tagging its commit. After the normal
+checks pass, create and push a new semantic version tag from the CLI repository:
+
+```sh
+git tag -a v0.1.1 -m "Release v0.1.1"
+git push origin v0.1.1
+```
+
+This publishes a release titled exactly `v0.1.1`, with GitHub-generated notes
+between the previous version tag and this tag, seven binary archives, and a
+SHA-256 `checksums.txt`. Tags such as `v0.1.1-rc.1` create prereleases.
+Existing tags are not released retroactively. Failed uploads leave a draft that
+can be resumed by rerunning the workflow; published releases are preserved.
+
+To validate packaging locally with GoReleaser Community v2.20.0:
+
+```sh
+python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+actionlint .github/workflows/release.yml
+goreleaser check
+goreleaser release --snapshot --clean --parallelism 2
+```
+
+The snapshot builds all seven archives in `dist/` without publishing a release.
 
 Run make fmt, make test, make lint, and
 `go test -race -count=1 -timeout=5m ./...`.

@@ -43,6 +43,9 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Test release validation
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
       - name: Checkout framework for generated-project integration
         uses: actions/checkout@v7
         with:

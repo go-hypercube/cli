@@ -38,6 +38,8 @@ tmp/
 
 # Project build
 bin/
+dist/
+__pycache__/
 *templ.go
 
 # Keys
