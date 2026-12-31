@@ -98,3 +98,16 @@ func TestSecretsAreIndependent(t *testing.T) {
 		t.Fatal("shared application key")
 	}
 }
+
+// TestPublishedFrameworkDefault verifies the reviewed default is usable without an override.
+func TestPublishedFrameworkDefault(t *testing.T) {
+	o := testOptions()
+	o.FrameworkVersion = FrameworkVersion
+	if _, err := Render(o); err != nil {
+		t.Fatalf("published default rejected: %v", err)
+	}
+	o.FrameworkVersion = "UNRELEASED"
+	if err := o.Validate(); err == nil {
+		t.Fatal("unreleased placeholder accepted")
+	}
+}

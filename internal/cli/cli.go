@@ -2,7 +2,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,15 +16,28 @@ import (
 	"time"
 
 	"github.com/go-hypercube/cli/internal/starter"
+	"github.com/go-hypercube/cli/internal/tui"
 )
+
+// buildGate serializes project builds across workspace tasks.
+var buildGate = make(chan struct{}, 1)
 
 // Run handles tool commands or forwards project commands to a fresh binary.
 func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.Writer) error {
+	if len(args) == 0 && interactive(in, out) {
+		return terminalWorkspace(ctx, nil, in, out, nil)
+	}
+	if len(args) > 0 && args[0] == "tui" {
+		return terminalWorkspace(ctx, args[1:], in, out, nil)
+	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		_, err := fmt.Fprintln(out, "hypercube new <directory> --module <module> --database <driver> --cache <driver> --queue <driver> --storage <driver> [--outbox]\nhypercube [--project <directory>] [--shutdown-timeout 2m] [--build-timeout 5m] <serve|migrate|seed|worker|outbox|routes|command|schedule> [arguments]\nProject commands accept --help. new uses a wizard when input is a terminal.")
+		_, err := fmt.Fprintln(out, "hypercube new <directory> --module <module> --database <driver> --cache <driver> --queue <driver> --storage <driver> [--outbox]\nhypercube [--project <directory>] [--shutdown-timeout 2m] [--build-timeout 5m] <serve|migrate|seed|worker|outbox|routes|command|schedule> [arguments]\nhypercube tui [--project directory] [--no-motion] [--inspect-url URL]\nProject commands accept --help. Run hypercube without arguments for the terminal workspace.")
 		return err
 	}
 	if args[0] == "new" {
+		if interactive(in, out) && needsWizard(args[1:]) {
+			return terminalWorkspace(ctx, nil, in, out, append([]string{}, args[1:]...))
+		}
 		return create(ctx, args[1:], in, out)
 	}
 	f := flag.NewFlagSet("hypercube", flag.ContinueOnError)
@@ -78,13 +90,20 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.W
 	}
 	defer func() { _ = os.RemoveAll(temp) }()
 	binary := filepath.Join(temp, "app.exe")
+	tui.ReportStage(ctx, "building")
+	select {
+	case buildGate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	buildCtx, cancel := context.WithTimeout(ctx, *buildTimeout)
 	command := exec.CommandContext(buildCtx, "go", "build", "-mod=readonly", "-o", binary, manifest.Entry)
 	command.Dir = directory
 	command.Stdout = diagnostics
 	command.Stderr = diagnostics
-	err = command.Run()
+	err = runBuild(buildCtx, command)
 	cancel()
+	<-buildGate
 	if err != nil {
 		return fmt.Errorf("build project: %w", err)
 	}
@@ -127,17 +146,15 @@ func discover(path string) (string, starter.Manifest, error) {
 }
 
 // create collects explicit selections before touching the destination.
-func create(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+func create(ctx context.Context, args []string, _ io.Reader, out io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-	if input, ok := in.(*os.File); ok {
-		stop := context.AfterFunc(ctx, func() { _ = input.Close() })
-		defer stop()
 	}
 	f := flag.NewFlagSet("new", flag.ContinueOnError)
 	f.SetOutput(out)
 	var options starter.Options
+	f.BoolVar(&options.Inspect, "inspect", false, "generate optional authenticated Inspect setup")
+	f.StringVar(&options.InspectStore, "inspect-store", "", "Inspect history: memory or sql")
 	f.BoolVar(&options.Outbox, "outbox", false, "enable encrypted transactional outbox (requires SQL and queue)")
 	f.StringVar(&options.Module, "module", "", "Go module path")
 	f.StringVar(&options.Database, "database", "", "none, sqlite, postgres, mysql")
@@ -169,54 +186,9 @@ func create(ctx context.Context, args []string, in io.Reader, out io.Writer) err
 	if *installTimeout <= 0 {
 		return errors.New("install timeout must be positive")
 	}
-	terminal := false
-	if file, ok := in.(*os.File); ok {
-		if info, e := file.Stat(); e == nil {
-			terminal = info.Mode()&os.ModeCharDevice != 0
-		}
-	}
-	reader := bufio.NewReader(in)
-	fields := []struct {
-		name    string
-		value   *string
-		choices []string
-	}{{"module", &options.Module, nil}, {"database", &options.Database, starter.Databases}, {"cache", &options.Cache, starter.Caches}, {"queue", &options.Queue, starter.Queues}, {"storage", &options.Storage, starter.Storages}}
-	for _, field := range fields {
-		if *field.value != "" {
-			continue
-		}
-		if !terminal {
+	for _, field := range []struct{ name, value string }{{"module", options.Module}, {"database", options.Database}, {"cache", options.Cache}, {"queue", options.Queue}, {"storage", options.Storage}} {
+		if field.value == "" {
 			return fmt.Errorf("--%s is required without a terminal", field.name)
-		}
-		if _, err := fmt.Fprintf(out, "%s %v: ", field.name, field.choices); err != nil {
-			return err
-		}
-		line, e := reader.ReadString('\n')
-		if e != nil {
-			return fmt.Errorf("read %s: %w", field.name, e)
-		}
-		*field.value = strings.TrimSpace(line)
-	}
-	explicitOutbox := false
-	f.Visit(func(flag *flag.Flag) {
-		if flag.Name == "outbox" {
-			explicitOutbox = true
-		}
-	})
-	if terminal && !explicitOutbox && options.Database != "none" && options.Queue != "none" {
-		if _, err := fmt.Fprint(out, "Enable transactional outbox? [y/N]: "); err != nil {
-			return err
-		}
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			return err
-		}
-		switch strings.ToLower(strings.TrimSpace(line)) {
-		case "y", "yes":
-			options.Outbox = true
-		case "", "n", "no":
-		default:
-			return errors.New("outbox choice must be yes or no")
 		}
 	}
 	if err := starter.Generate(destination, options); err != nil {
@@ -240,7 +212,7 @@ func create(ctx context.Context, args []string, in io.Reader, out io.Writer) err
 		command.Dir = destination
 		command.Stdout = out
 		command.Stderr = out
-		e = command.Run()
+		e = runBuild(install, command)
 		_ = os.RemoveAll(temp)
 		if e != nil {
 			return fmt.Errorf("project preserved at %s; run go mod tidy and go build ./cmd/app there: %w", destination, e)

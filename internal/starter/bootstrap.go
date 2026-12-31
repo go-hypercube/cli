@@ -18,6 +18,16 @@ func bootstrap(o Options) (string, string, string, error) {
  infrastructure:=[]func(context.Context)error{}
  `
 	env := ""
+	if o.Inspect {
+		imports["github.com/go-hypercube/go-hypercube/inspect"] = ""
+		code = strings.Replace(code, " closers:=", " var inspector *inspect.Inspector\n closers:=", 1)
+		code = strings.Replace(code, "var result error;for", "var result error;if inspector!=nil{if err:=inspector.Close(ctx);err!=nil{return err}};for", 1)
+		if o.InspectStore == "memory" {
+			code += ` if cfg.Inspect.Enabled{inspector,err=newInspector(cfg,nil,"");if err!=nil{return nil,err}}
+ `
+		}
+		env += "INSPECT_ENABLED=false\nINSPECT_ACCESS_KEY=\nINSPECT_APPLICATION=" + o.Module + "\n"
+	}
 	add := func(category, driver, alias string) {
 		name := category + "-" + driver
 		path := "github.com/go-hypercube/hypercube-" + name
@@ -34,6 +44,9 @@ func bootstrap(o Options) (string, string, string, error) {
 			imports["github.com/mattn/go-sqlite3"] = "_"
 			driver = "sqlite3"
 			env += "DATABASE_DSN=file:app.db?_busy_timeout=5000&_journal_mode=WAL\n"
+			if o.Inspect {
+				env = strings.Replace(env, "file:app.db?", "file:app.db?_foreign_keys=on&", 1)
+			}
 		case "postgres":
 			imports["github.com/jackc/pgx/v5/stdlib"] = "_"
 			driver = "pgx"
@@ -42,8 +55,17 @@ func bootstrap(o Options) (string, string, string, error) {
 			imports["github.com/go-sql-driver/mysql"] = "_"
 			env += "DATABASE_DSN=root@tcp(127.0.0.1:3306)/app?parseTime=true&loc=UTC\n"
 		}
-		code += fmt.Sprintf(` db,err:=sql.Open(%q,cfg.Database.DSN);if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return db.Close()});ping,cancel:=context.WithTimeout(ctx,5*time.Second);err=db.PingContext(ping);cancel();if err!=nil{return nil,err};op.Database=db;op.DatabaseDialect=database.%s
+		if o.Inspect {
+			if o.InspectStore == "sql" {
+				code += fmt.Sprintf(` if cfg.Inspect.Enabled{historyDB,err:=sql.Open(%q,cfg.Database.DSN);if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return historyDB.Close()});inspector,err=newInspector(cfg,historyDB,database.%s);if err!=nil{return nil,err};infrastructure=append(infrastructure,func(ctx context.Context)error{return inspect.Migrate(ctx,historyDB,database.%s)})}
+ `, driver, dialect, dialect)
+			}
+			code += fmt.Sprintf(` db,err:=openDatabase(%q,cfg.Database.DSN,inspector);if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return db.Close()});ping,cancel:=context.WithTimeout(ctx,5*time.Second);err=db.PingContext(ping);cancel();if err!=nil{return nil,err};op.Database=db;op.DatabaseDialect=database.%s
  `, driver, dialect)
+		} else {
+			code += fmt.Sprintf(` db,err:=sql.Open(%q,cfg.Database.DSN);if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return db.Close()});ping,cancel:=context.WithTimeout(ctx,5*time.Second);err=db.PingContext(ping);cancel();if err!=nil{return nil,err};op.Database=db;op.DatabaseDialect=database.%s
+ `, driver, dialect)
+		}
 	}
 	if o.Outbox {
 		imports["github.com/go-hypercube/go-hypercube/outbox"] = ""
@@ -149,6 +171,10 @@ func bootstrap(o Options) (string, string, string, error) {
 		code += ` op.Storage,err=storage.NewManager(map[storage.DiskKey]storage.Store{storage.NewDiskKey("uploads"):disk});if err!=nil{return nil,err}
  `
 	}
+	if o.Inspect {
+		code += ` if inspector!=nil{op.Logger=slog.New(inspector.Handler(op.Logger.Handler()));op.Cache=inspector.Cache(op.Cache)}
+ `
+	}
 	code += ` resourceCount:=len(closers)
  schedules,err:=scheduler.New();if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return schedules.Shutdown()});op.Scheduler=schedules
  application,err:=app.New(op);if err!=nil{return nil,err};closers=append(closers,application.Shutdown)
@@ -158,6 +184,10 @@ func bootstrap(o Options) (string, string, string, error) {
  if err=application.RegisterSeeder(seeders.Registry()...);err!=nil{return nil,err}
  `
 	extra := ""
+	if o.Inspect {
+		code += ` if inspector!=nil{if err=inspector.Attach(application);err!=nil{return nil,err}}
+ `
+	}
 	if o.Database != "none" {
 		imports[o.Module+"/database"] = "appDatabase"
 		code += ` migrations,err:=appDatabase.Migrations();if err!=nil{return nil,err};if err=application.RegisterMigrationFromFs(migrations);err!=nil{return nil,err}
@@ -169,6 +199,9 @@ func bootstrap(o Options) (string, string, string, error) {
  closers=closers[:resourceCount]
  return result,nil
  `
+	if o.Inspect {
+		code = strings.Replace(code, "site.API(\"/api\",routes.API);return site,nil", "site.API(\"/api\",routes.API);if inspector!=nil{if err:=mountInspect(inspector,site,cfg.Inspect.AccessKey);err!=nil{return nil,err}};return site,nil", 1)
+	}
 	// Normal console cleanup owns scheduler/app shutdown; avoid duplicate ownership.
 	// Error cleanup above still needs every partial resource.
 

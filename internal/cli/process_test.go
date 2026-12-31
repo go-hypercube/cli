@@ -51,3 +51,60 @@ func TestLaunchDrainsChild(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestStubbornChild is a fixture that ignores cooperative shutdown until killed.
+func TestStubbornChild(t *testing.T) {
+	if os.Getenv("HYPERCUBE_STUBBORN_CHILD") != "1" {
+		return
+	}
+	signal.Ignore(os.Interrupt)
+	_, _ = os.Stdout.WriteString("ready\n")
+	select {}
+}
+
+// TestLaunchForcesUncooperativeChild verifies bounded shutdown after readiness.
+func TestLaunchForcesUncooperativeChild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix signal fixture")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	command := exec.Command(os.Args[0], "-test.run=^TestStubbornChild$")
+	command.Env = append(os.Environ(), "HYPERCUBE_STUBBORN_CHILD=1")
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
+	command.Stdout = writer
+	done := make(chan error, 1)
+	go func() { done <- launch(ctx, command, time.Millisecond) }()
+	line, err := bufio.NewReader(reader).ReadString('\n')
+	if err != nil || line != "ready\n" {
+		cancel()
+		t.Fatalf("readiness: %q %v", line, err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected killed exit status")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("shutdown did not join process")
+	}
+}
+
+// TestLaunchCanceledBeforeStart verifies canceled tasks do not create a process.
+func TestLaunchCanceledBeforeStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	command := exec.Command(os.Args[0], "-test.run=^TestSignalChild$")
+	if err := launch(ctx, command, time.Second); err != context.Canceled {
+		t.Fatalf("got %v", err)
+	}
+	if command.Process != nil {
+		t.Fatal("canceled command started")
+	}
+}

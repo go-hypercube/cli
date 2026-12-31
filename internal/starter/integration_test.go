@@ -14,13 +14,17 @@ import (
 // This development check supplements, never replaces, published-revision CI.
 func TestGeneratedProjects(t *testing.T) {
 	framework := os.Getenv("HYPERCUBE_FRAMEWORK_DIR")
-	if framework == "" {
+	published := os.Getenv("HYPERCUBE_TEST_PUBLISHED") == "1"
+	if framework == "" && !published {
 		t.Skip("set HYPERCUBE_FRAMEWORK_DIR for generated-project integration")
 	}
 	cases := []struct{ db, cache, queue, storage string }{{"none", "memory", "memory", "none"}, {"sqlite", "sql", "sql", "local"}, {"postgres", "sql", "sql", "none"}, {"mysql", "sql", "sql", "none"}, {"none", "redis", "redis", "none"}, {"none", "valkey", "valkey", "none"}, {"none", "memory", "rabbitmq", "none"}, {"none", "memory", "sqs", "none"}, {"none", "memory", "none", "s3"}}
 	for _, c := range cases {
 		t.Run(c.db+"-"+c.cache+"-"+c.queue+"-"+c.storage, func(t *testing.T) {
 			o := testOptions()
+			if published {
+				o.FrameworkVersion = FrameworkVersion
+			}
 			o.Database = c.db
 			o.Cache = c.cache
 			o.Queue = c.queue
@@ -83,7 +87,9 @@ func TestGeneratedProjects(t *testing.T) {
 				}
 				return string(output)
 			}
-			run("go", "mod", "edit", "-replace=github.com/go-hypercube/go-hypercube="+framework)
+			if !published {
+				run("go", "mod", "edit", "-replace=github.com/go-hypercube/go-hypercube="+framework)
+			}
 			run("go", "mod", "tidy")
 			if err := os.WriteFile(filepath.Join(directory, "config/config_test.go"), []byte(configIntegrationTest), 0o644); err != nil {
 				t.Fatal(err)

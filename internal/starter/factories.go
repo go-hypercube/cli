@@ -15,6 +15,10 @@ import (
 // splitFactories separates adapter ownership from application registration.
 func splitFactories(source, module string) (string, string, error) {
 	start := strings.Index(source, " closers:=")
+	hasInspect := strings.Contains(source, " var inspector *inspect.Inspector")
+	if hasInspect {
+		start = strings.Index(source, " var inspector *inspect.Inspector")
+	}
 	end := strings.Index(source, " resourceCount:=")
 	if start < 0 || end < 0 {
 		return "", "", fmt.Errorf("missing driver boundaries")
@@ -33,8 +37,17 @@ type Resources struct {
 func New(ctx context.Context,cfg config.Config)(result *Resources,err error){
 ` + source[start:end] + "return &Resources{Options:op,Close:closeResources,Infrastructure:infrastructure},nil\n}\n"
 	prefix := source[start:strings.Index(source, " op:=")]
+	if hasInspect {
+		factory = strings.Replace(factory, "type Resources struct {", "type Resources struct {\n // Inspector is optional activity collection owned by Close.\n Inspector *inspect.Inspector", 1)
+		factory = strings.Replace(factory, "return &Resources{Options:op,", "return &Resources{Inspector:inspector,Options:op,", 1)
+		prefix = strings.Replace(prefix, " var inspector *inspect.Inspector\n", "", 1)
+		prefix = strings.Replace(prefix, "if inspector!=nil{if err:=inspector.Close(ctx);err!=nil{return err}};", "", 1)
+	}
 	application := source[:start] + prefix + ` owned,err:=drivers.New(ctx,cfg);if err!=nil{return nil,err};closers=append(closers,owned.Close);op:=owned.Options;infrastructure:=owned.Infrastructure
 ` + source[end:]
+	if hasInspect {
+		application = strings.Replace(application, "op:=owned.Options;", "inspector:=owned.Inspector;op:=owned.Options;", 1)
+	}
 	application = strings.Replace(application, "import(", "import(\n drivers "+strconv.Quote(module+"/bootstrap/drivers")+"\n", 1)
 	application, err := pruneImports(application)
 	if err != nil {
