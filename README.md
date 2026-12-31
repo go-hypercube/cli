@@ -75,9 +75,10 @@ hypercube seed
 hypercube serve --addr 127.0.0.1:8080
 ```
 
-New projects default to the published framework `v0.2.0`, which includes console
-and Inspect support. Use `--framework-version` to select another compatible
-published revision.
+New projects default to the published framework `v0.3.0`, which includes console,
+Inspect, and application master-key rotation support. Local-storage projects use
+`hypercube-storage-local v0.2.0` for rotating signed grants. Use
+`--framework-version` to select another compatible published revision.
 
 Databases: none, sqlite, postgres, mysql. Caches: memory, sql, redis, valkey.
 Queues: none, memory, sql, redis, valkey, rabbitmq, sqs. Storage: none, local, s3.
@@ -205,16 +206,53 @@ Configuration lives in config/*.go. config.Load combines Go defaults, optional
 .env and environment overrides before opening connections. bootstrap/drivers owns
 selected adapters; bootstrap/providers.go registers application providers.
 
+### Application keys and rotation
+
+Generated applications use `APP_KEY`, a canonical Base64-encoded 32-byte master
+secret, and `APP_PREVIOUS_KEYS`, a JSON array of at most eight retained master
+keys. Separate purpose-specific keys protect CSRF, outbox intents, job payloads
+and local-storage signed grants. Other framework integrations can derive their
+own keys from the same immutable keyring. Environment values override `.env`.
+
+Key management runs in the CLI without compiling or booting the application:
+
+```sh
+hypercube key generate                 # fill an absent or empty APP_KEY
+hypercube key generate --show          # print a new key for a secret manager
+hypercube key rotate                   # immediate rotation; coordinated restart
+hypercube key rotate --prepare         # retain a new read key; print its ID
+hypercube key rotate --activate <id>    # promote the prepared key
+```
+
+Commands that edit files preserve unrelated `.env` settings and comments, use an
+exclusive project lock, and atomically replace `.env` with mode `0600` on Unix, syncing both the file
+and its parent directory before reporting success. Windows uses its filesystem
+replacement semantics and does not guarantee durability through power loss. They reject
+symlink files, duplicate managed assignments and process-level key overrides.
+Use `--show` when your keys come from a secret manager. The command intentionally
+prints the secret only with `--show`; other output contains key IDs only. An
+interrupted operation may retain `.hypercube-keys.lock`; inspect before removing it.
+`key generate` refuses to replace a configured key. No command removes old keys
+automatically, and an invalid keyring prevents startup before connections open.
+
+For rolling deployments, first prepare a key and deploy the expanded read keyring
+to every web instance, worker, relay and maintenance process. Then activate it and
+deploy again. Re-encrypt retained database ciphertext with `hypercube outbox
+reencrypt` and, for installed auth plugins, `hypercube command run reencrypt-keys
+--namespace auth --timeout 2m -- --batch-size 100`. Both support `--dry-run`.
+These commands preserve delivery/authentication state and do not rewrite external
+queues or backups. Keep old keys until in-flight/dead-letter jobs, auth proof
+challenges, unexpired credentials and links, and recoverable backups no longer
+need them. Old CSRF forms remain valid while their signing key is retained.
+
 ### Transactional outbox projects
 
 Use `hypercube new <directory> ... --outbox` with an explicit SQL database and
 queue selection. The wizard offers the same opt-in when those dependencies are
-selected. Generated configuration requires `OUTBOX_SCOPE`,
-`OUTBOX_ACTIVE_KEY_ID`, and `OUTBOX_KEYS` (a JSON object mapping IDs to
-base64-encoded persistent 32-byte keys). Blank example keys intentionally fail
-startup. Load real keys from your secret manager; startup never generates keys or
-reuses the HTTP APP_KEY. Keep old keys during rotation while recoverable intents
-or queued encrypted payloads still need them.
+selected. Generated configuration requires `OUTBOX_SCOPE` and the application
+master `APP_KEY`. Separate outbox and job-payload keys are derived automatically.
+Startup never generates replacement keys. Keep retained keys while recoverable
+intents, encrypted queued jobs, dead letters or backups still need them.
 
 Run `hypercube migrate up` explicitly, then run `hypercube outbox relay` alongside
 queue workers. `outbox status --json`, `outbox status --id ID`, `outbox retry ID`,
@@ -224,3 +262,21 @@ migration callback without regenerating their application.
 
 The default framework pin includes the transactional outbox and its console
 integration. CI tests the selected published framework and generated adapters.
+
+### Coordinating master-key API releases
+
+For development verification against the matching framework and local-storage
+checkouts, set both replacements explicitly:
+
+```sh
+HYPERCUBE_FRAMEWORK_DIR=/absolute/path/to/go-hypercube \
+HYPERCUBE_STORAGE_LOCAL_DIR=/absolute/path/to/hypercube-storage-local \
+go test -count=1 -timeout=20m -run 'TestGeneratedProjects|TestGeneratedOutbox|TestGeneratedInspect|TestGeneratedKeyRotation' -v ./internal/starter ./internal/cli
+```
+
+Before releasing this generator, publish the framework master-key APIs and the
+local-storage rotating signing API, then update the framework and local-storage
+catalog pins and verify generated projects against those published versions.
+Local replacements establish development compatibility only; they do not verify
+consumer pins or remote CI. Auth and companion examples must likewise select
+published revisions containing the shared key APIs.

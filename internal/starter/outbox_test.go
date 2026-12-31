@@ -23,7 +23,7 @@ func TestOutboxSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, needle := range map[string]string{"bootstrap/app.go": "", "config/config.go": "OUTBOX_KEYS"} {
+	for path, needle := range map[string]string{"bootstrap/app.go": "", "config/config.go": "env.AppKeys"} {
 		if needle != "" && !strings.Contains(files[path], needle) {
 			t.Fatalf("%s missing %s", path, needle)
 		}
@@ -63,7 +63,7 @@ func TestGeneratedOutbox(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "go", args...)
 		cmd.Dir = directory
-		cmd.Env = append(os.Environ(), "GOWORK=off", "OUTBOX_KEYS={\"primary\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"}")
+		cmd.Env = append(os.Environ(), "GOWORK=off")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("go %v: %v\n%s", args, err, out)

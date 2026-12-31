@@ -31,7 +31,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.W
 		return terminalWorkspace(ctx, args[1:], in, out, nil)
 	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		_, err := fmt.Fprintln(out, "hypercube new <directory> --module <module> --database <driver> --cache <driver> --queue <driver> --storage <driver> [--outbox]\nhypercube [--project <directory>] [--shutdown-timeout 2m] [--build-timeout 5m] <serve|migrate|seed|worker|outbox|routes|command|schedule> [arguments]\nhypercube tui [--project directory] [--no-motion] [--inspect-url URL]\nProject commands accept --help. Run hypercube without arguments for the terminal workspace.")
+		_, err := fmt.Fprintln(out, "hypercube new <directory> --module <module> --database <driver> --cache <driver> --queue <driver> --storage <driver> [--outbox]\nhypercube [--project <directory>] [--shutdown-timeout 2m] [--build-timeout 5m] <serve|migrate|seed|worker|outbox|routes|command|schedule> [arguments]\nhypercube [--project directory] key <generate|rotate> [--show|--prepare|--activate ID]\nhypercube tui [--project directory] [--no-motion] [--inspect-url URL]\nProject commands accept --help. Run hypercube without arguments for the terminal workspace.")
 		return err
 	}
 	if args[0] == "new" {
@@ -57,6 +57,9 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostics io.W
 	}
 	if *grace <= 0 || *buildTimeout <= 0 {
 		return errors.New("timeouts must be positive")
+	}
+	if args[0] == "key" {
+		return keyCommand(ctx, *project, args[1:], out, diagnostics)
 	}
 	switch args[0] {
 	case "outbox", "make", "serve", "migrate", "seed", "worker", "routes", "command", "schedule":
