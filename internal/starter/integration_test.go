@@ -89,6 +89,9 @@ func TestGeneratedProjects(t *testing.T) {
 			}
 			if !published {
 				run("go", "mod", "edit", "-replace=github.com/go-hypercube/go-hypercube="+framework)
+				if local := os.Getenv("HYPERCUBE_STORAGE_LOCAL_DIR"); local != "" && c.storage == "local" {
+					run("go", "mod", "edit", "-replace=github.com/go-hypercube/hypercube-storage-local="+local)
+				}
 			}
 			run("go", "mod", "tidy")
 			if err := os.WriteFile(filepath.Join(directory, "config/config_test.go"), []byte(configIntegrationTest), 0o644); err != nil {

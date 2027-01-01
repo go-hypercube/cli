@@ -70,10 +70,11 @@ func bootstrap(o Options) (string, string, string, error) {
 	if o.Outbox {
 		imports["github.com/go-hypercube/go-hypercube/outbox"] = ""
 		imports["github.com/go-hypercube/go-hypercube/job/payload"] = ""
-		code += ` protector,err:=payload.New(payload.Options{ActiveKeyID:cfg.Outbox.ActiveKeyID,Keys:cfg.Outbox.Keys});if err!=nil{return nil,err};op.JobPayloadEncryption=protector
- outboxStore,err:=outbox.New(db,op.DatabaseDialect,cfg.Outbox.Scope,protector);if err!=nil{return nil,err};op.Outbox=outboxStore;infrastructure=append(infrastructure,outboxStore.Migrate)
+		code += ` jobKeys,err:=cfg.App.Keys.Derive("job-payload");if err!=nil{return nil,err};protector,err:=payload.FromKeys(jobKeys,false);if err!=nil{return nil,err};op.JobPayloadEncryption=protector
+ intentKeys,err:=cfg.App.Keys.Derive("outbox-intent");if err!=nil{return nil,err};intentProtector,err:=payload.FromKeys(intentKeys,false);if err!=nil{return nil,err}
+ outboxStore,err:=outbox.New(db,op.DatabaseDialect,cfg.Outbox.Scope,intentProtector);if err!=nil{return nil,err};op.Outbox=outboxStore;infrastructure=append(infrastructure,outboxStore.Migrate)
  `
-		env += "OUTBOX_SCOPE=" + o.Module + "\nOUTBOX_ACTIVE_KEY_ID=primary\nOUTBOX_KEYS={}\n"
+		env += "OUTBOX_SCOPE=" + o.Module + "\n"
 	}
 	if o.Cache == "redis" || o.Queue == "redis" {
 		imports["github.com/redis/go-redis/v9"] = "redis"
@@ -158,7 +159,7 @@ func bootstrap(o Options) (string, string, string, error) {
 		imports["github.com/gofrs/flock"] = ""
 		imports["path/filepath"] = ""
 		deps["github.com/gofrs/flock"] = "v0.12.1"
-		code += ` root:=cfg.Storage.Root;if root==""{return nil,errors.New("STORAGE_ROOT required")};if err=os.MkdirAll(filepath.Dir(root),0755);err!=nil{return nil,err};lock:=flock.New(root+".lock");locked,err:=lock.TryLock();if err!=nil{return nil,err};if !locked{return nil,errors.New("local storage already owned by another process; use S3 for shared storage")};closers=append(closers,func(context.Context)error{return lock.Close()});diskOptions:=storageDriver.Options{Root:root};if cfg.Storage.SigningURL!=""{diskOptions.Signing=&storageDriver.SigningOptions{BaseURL:cfg.Storage.SigningURL,SigningKey:cfg.Storage.SigningKey}};disk,err:=storageDriver.New(diskOptions);if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return disk.Close()})
+		code += ` root:=cfg.Storage.Root;if root==""{return nil,errors.New("STORAGE_ROOT required")};if err=os.MkdirAll(filepath.Dir(root),0755);err!=nil{return nil,err};lock:=flock.New(root+".lock");locked,err:=lock.TryLock();if err!=nil{return nil,err};if !locked{return nil,errors.New("local storage already owned by another process; use S3 for shared storage")};closers=append(closers,func(context.Context)error{return lock.Close()});diskOptions:=storageDriver.Options{Root:root};if cfg.Storage.SigningURL!=""{signingKeys,err:=cfg.App.Keys.Derive("storage-grants");if err!=nil{return nil,err};diskOptions.Signing=&storageDriver.SigningOptions{BaseURL:cfg.Storage.SigningURL,Keys:signingKeys}};disk,err:=storageDriver.New(diskOptions);if err!=nil{return nil,err};closers=append(closers,func(context.Context)error{return disk.Close()})
  `
 		env += "STORAGE_ROOT=storage/app\n"
 	case "s3":
@@ -195,7 +196,7 @@ func bootstrap(o Options) (string, string, string, error) {
 	}
 
 	code += ` result:=&console.Application{App:application,Scheduler:schedules,Close:func(ctx context.Context)error{return closeResources(ctx)},MigrateInfrastructure:func(ctx context.Context)error{for _,migrate:=range infrastructure{if err:=migrate(ctx);err!=nil{return err}};return nil}}
- result.Web=func(overrides ...web.Option)(*web.Server,error){templates,err:=resources.Views();if err!=nil{return nil,err};options:=[]web.Option{web.WithAddress(cfg.App.Address),web.WithDevelopment(cfg.App.Development),web.WithCSRFKey(cfg.App.Key),web.WithTemplates(templates)};options=append(options,overrides...);site:=web.New(application,options...);site.Web(routes.Web);site.API("/api",routes.API);return site,nil}
+ result.Web=func(overrides ...web.Option)(*web.Server,error){csrfKeys,err:=cfg.App.Keys.Derive("csrf");if err!=nil{return nil,err};templates,err:=resources.Views();if err!=nil{return nil,err};options:=[]web.Option{web.WithAddress(cfg.App.Address),web.WithDevelopment(cfg.App.Development),web.WithCSRFKeys(csrfKeys),web.WithTemplates(templates)};options=append(options,overrides...);site:=web.New(application,options...);site.Web(routes.Web);site.API("/api",routes.API);return site,nil}
  closers=closers[:resourceCount]
  return result,nil
  `

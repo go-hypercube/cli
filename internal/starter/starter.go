@@ -17,7 +17,7 @@ import (
 )
 
 // FrameworkVersion pins the published console and Inspect runtime verified by generated-project tests.
-const FrameworkVersion = "v0.2.0"
+const FrameworkVersion = "v0.3.0"
 
 // Databases lists supported shared database dialects.
 var (
@@ -180,8 +180,8 @@ func Render(o Options) (map[string]string, error) {
 		".hypercube.json":              string(manifest) + "\n",
 		".gitignore":                   ".env\n/bin/\n/storage/app/*\n!/storage/app/.gitkeep\n/storage/logs/*\n!/storage/logs/.gitkeep\n*.lock\n*.db*\n",
 		"go.mod":                       "module " + o.Module + "\n\ngo 1.27.3\n\nrequire (\n github.com/go-hypercube/go-hypercube " + o.FrameworkVersion + "\n" + deps + ")\n",
-		".env.example":                 "HTTP_ADDR=127.0.0.1:8080\nHTTP_DEVELOPMENT=true\nAPP_KEY=\n" + env,
-		".env":                         "HTTP_ADDR=127.0.0.1:8080\nHTTP_DEVELOPMENT=true\nAPP_KEY=" + base64.StdEncoding.EncodeToString(key) + "\n" + env,
+		".env.example":                 "HTTP_ADDR=127.0.0.1:8080\nHTTP_DEVELOPMENT=true\nAPP_KEY=\nAPP_PREVIOUS_KEYS=[]\n" + env,
+		".env":                         "HTTP_ADDR=127.0.0.1:8080\nHTTP_DEVELOPMENT=true\nAPP_KEY=" + base64.StdEncoding.EncodeToString(key) + "\nAPP_PREVIOUS_KEYS=[]\n" + env,
 		"bootstrap/drivers/drivers.go": factory,
 		"bootstrap/app.go":             source,
 		"resources/views/welcome.html": "<!doctype html><html lang=\"en\"><title>Hypercube</title><h1>Your Hypercube project is running</h1></html>\n",
@@ -264,7 +264,7 @@ safe generator edits. Manifest version 2 records SQL, queue, storage, Inspect an
 outbox capabilities without credentials;
 regenerate older demo projects. A failed or interrupted generator retains its lock;
 inspect the component and registry before removing .hypercube-scaffold.lock.
-APP_KEY is a persistent, base64-encoded 32-byte secret. Keep .env private; configure
+APP_KEY is a persistent, base64-encoded 32-byte master secret. Separate keys are derived for each encryption and signing purpose. APP_PREVIOUS_KEYS is a JSON array of retained Base64 master keys (at most eight). Keep old keys until encrypted records, jobs, grants and backups no longer need them. Use hypercube key rotate --prepare, deploy the expanded keyring everywhere, then hypercube key rotate --activate <id> and deploy again. Re-encrypt retained intents with hypercube outbox reencrypt. Keep .env private; configure
 HTTP_DEVELOPMENT=false and your production environment before deployment.
 Environment variables override .env, including explicitly empty values.
 S3_ENDPOINT is optional; S3_BUCKET and AWS_REGION are required when selecting S3.
@@ -273,7 +273,7 @@ explicitly to the SDK; otherwise it uses the standard credential chain. SQS_ENDP
 Optional CACHE_NAMESPACE and QUEUE_PREFIX configure supported adapter namespaces.
 QUEUE_POLLING_TIMEOUT, QUEUE_POLLING_INTERVAL and QUEUE_VISIBILITY_TIMEOUT accept Go
 durations. Absent optional settings retain driver defaults. S3_PATH_STYLE accepts
-an explicit boolean. STORAGE_SIGNING_URL and STORAGE_SIGNING_KEY enable local
+an explicit boolean. STORAGE_SIGNING_URL enables local
 signed grants (mount the disk HTTP handler explicitly in your application).
 
 Deploy with `+"`go build -o app ./cmd/app`"+` and `+"`./app serve`"+`.

@@ -103,14 +103,15 @@ build:
 func configuration(o Options) map[string]string {
 	files := map[string]string{
 		"config/app.go": `package config
+import "github.com/go-hypercube/go-hypercube/appkey"
 // AppSettings configures HTTP and browser security.
 type AppSettings struct {
  // Address is the HTTP listener address.
  Address string
  // Development enables development browser behavior.
  Development bool
- // Key is the decoded browser signing key.
- Key []byte
+ // Keys supplies immutable master keys for purpose-specific derivation.
+ Keys *appkey.Ring
 }
 `,
 		"config/database.go": `package config
@@ -164,8 +165,6 @@ type StorageSettings struct {
  PathStyle *bool
  // SigningURL enables local disk signing when nonempty.
  SigningURL string
- // SigningKey is the base64 decoded local signing secret.
- SigningKey []byte
  // Region selects the AWS region for S3 and SQS.
  Region string
  // Bucket is the existing S3 bucket.
@@ -177,7 +176,7 @@ type StorageSettings struct {
 	}
 	source := `// Package config loads validated application-owned typed settings.
 package config
-import("encoding/base64";"errors";"fmt";"os";"strconv";"time";env "github.com/go-hypercube/go-hypercube/config")
+import("errors";"fmt";"os";"strconv";"time";env "github.com/go-hypercube/go-hypercube/config")
 // Config contains the selected application's settings.
 type Config struct {
  // App configures HTTP.
@@ -197,14 +196,13 @@ func Load(envPath string)(Config,error){
  values,err:=env.NewEnvConfig(envPath);if errors.Is(err,os.ErrNotExist){values,err=env.NewEnvConfig("")};if err!=nil{return c,err}
  c.App.Address=env.StringOr(values,"HTTP_ADDR","127.0.0.1:8080")
  c.App.Development,err=strconv.ParseBool(env.StringOr(values,"HTTP_DEVELOPMENT","false"));if err!=nil{return c,fmt.Errorf("HTTP_DEVELOPMENT: invalid boolean")}
- c.App.Key,err=base64.StdEncoding.DecodeString(values.ReadString("APP_KEY"));if err!=nil||len(c.App.Key)!=32{return c,fmt.Errorf("APP_KEY: requires base64 encoded 32 bytes")}
+ c.App.Keys,err=env.AppKeys(values);if err!=nil{return c,err}
  for key,target:=range map[string]**string{"CACHE_NAMESPACE":&c.Cache.Namespace,"QUEUE_PREFIX":&c.Queue.Prefix}{if value,ok:=values.Lookup(key);ok{copy:=value;*target=&copy}}
  for key,target:=range map[string]**time.Duration{"QUEUE_POLLING_TIMEOUT":&c.Queue.PollingTimeout,"QUEUE_POLLING_INTERVAL":&c.Queue.PollingInterval,"QUEUE_VISIBILITY_TIMEOUT":&c.Queue.VisibilityTimeout}{if raw,ok:=values.Lookup(key);ok{value,err:=time.ParseDuration(raw);if err!=nil||value<0{return c,fmt.Errorf("%s: invalid duration",key)};*target=&value}}
  c.Storage.AccessKey=values.ReadString("AWS_ACCESS_KEY_ID");c.Storage.SecretKey=values.ReadString("AWS_SECRET_ACCESS_KEY");c.Storage.SessionToken=values.ReadString("AWS_SESSION_TOKEN")
  if (c.Storage.AccessKey=="")!=(c.Storage.SecretKey==""){return c,fmt.Errorf("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY: both required")}
  if raw,ok:=values.Lookup("S3_PATH_STYLE");ok{value,err:=strconv.ParseBool(raw);if err!=nil{return c,fmt.Errorf("S3_PATH_STYLE: invalid boolean")};c.Storage.PathStyle=&value}
  c.Storage.SigningURL=values.ReadString("STORAGE_SIGNING_URL")
- if c.Storage.SigningURL!=""{c.Storage.SigningKey,err=base64.StdEncoding.DecodeString(values.ReadString("STORAGE_SIGNING_KEY"));if err!=nil||len(c.Storage.SigningKey)<32{return c,fmt.Errorf("STORAGE_SIGNING_KEY: requires base64 encoded secret of at least 32 bytes")}}
  c.Database.DSN=values.ReadString("DATABASE_DSN")
  c.Cache.RedisURL=env.StringOr(values,"REDIS_URL","redis://127.0.0.1:6379/0")
  c.Cache.ValkeyAddress=env.StringOr(values,"VALKEY_ADDR","127.0.0.1:6379")
@@ -222,20 +220,12 @@ package config
 type OutboxSettings struct {
  // Scope isolates this application's records.
  Scope string
- // ActiveKeyID selects the key used for new intents.
- ActiveKeyID string
- // Keys maps IDs to persistent 32-byte secrets.
- Keys map[string][]byte
+
 }
 `
-		source = strings.Replace(source, `import("encoding/base64"`, `import("encoding/json";"encoding/base64"`, 1)
 		source = strings.Replace(source, "type Config struct {", "type Config struct {\n // Outbox configures encrypted transactional dispatch.\n Outbox OutboxSettings", 1)
-		source += ` c.Outbox.Scope=values.ReadString("OUTBOX_SCOPE");c.Outbox.ActiveKeyID=values.ReadString("OUTBOX_ACTIVE_KEY_ID")
- if c.Outbox.Scope==""||c.Outbox.ActiveKeyID==""{return c,errors.New("OUTBOX_SCOPE and OUTBOX_ACTIVE_KEY_ID are required")}
- if err:=json.Unmarshal([]byte(values.ReadString("OUTBOX_KEYS")),&c.Outbox.Keys);err!=nil{return c,errors.New("OUTBOX_KEYS must be a JSON map of base64 secrets")}
- if len(c.Outbox.Keys)==0{return c,errors.New("OUTBOX_KEYS requires persistent keys")}
- for _,key:=range c.Outbox.Keys{if len(key)!=32{return c,errors.New("OUTBOX_KEYS requires 32-byte secrets")}}
- if _,ok:=c.Outbox.Keys[c.Outbox.ActiveKeyID];!ok{return c,errors.New("OUTBOX_ACTIVE_KEY_ID is missing from OUTBOX_KEYS")}
+		source += ` c.Outbox.Scope=values.ReadString("OUTBOX_SCOPE")
+ if c.Outbox.Scope==""{return c,errors.New("OUTBOX_SCOPE is required")}
  `
 	}
 	if o.Inspect {

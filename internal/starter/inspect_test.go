@@ -116,6 +116,9 @@ func TestGeneratedInspect(t *testing.T) {
 			}
 			if !published {
 				run("mod", "edit", "-replace=github.com/go-hypercube/go-hypercube="+framework)
+				if local := os.Getenv("HYPERCUBE_STORAGE_LOCAL_DIR"); local != "" && o.Storage == "local" {
+					run("mod", "edit", "-replace=github.com/go-hypercube/hypercube-storage-local="+local)
+				}
 			}
 			run("mod", "tidy")
 			if fixture.store == "sql" {
