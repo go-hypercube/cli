@@ -37,7 +37,7 @@ func (m *model) screenKeys() []key.Binding {
 	}
 	if m.form != nil {
 		if m.form.Review {
-			return []key.Binding{binding("enter", "Enter", "Execute"), binding("esc", "Esc", "Edit")}
+			return []key.Binding{binding("enter", "Enter", "Execute"), binding("esc", "Esc", "Edit"), binding("pgdown", "PgUp/Down", "Scroll"), binding("v", "v", "Command")}
 		}
 		return []key.Binding{binding("enter", "Enter", "Continue"), back, binding("ctrl+c", "Ctrl+C", "Cancel"), binding("down", "Up/Down", "Choose")}
 	}
@@ -45,6 +45,12 @@ func (m *model) screenKeys() []key.Binding {
 		return []key.Binding{enter, back, binding("down", "Up/Down", "Choose")}
 	}
 	if m.section == "Processes" {
+		if createdProject(m.currentTask()) {
+			return []key.Binding{binding("enter", "Enter", "Open project"), back}
+		}
+		if m.taskID != 0 && taskActive(m.currentTask().State) {
+			return []key.Binding{binding("ctrl+c", "Ctrl+C", "Stop"), back, binding("pgdown", "PgUp/Down", "Scroll")}
+		}
 		return []key.Binding{enter, back, binding("s", "s", "Stop"), binding("r", "r", "Restart")}
 	}
 	if m.section == "Inspect" {

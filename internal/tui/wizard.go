@@ -225,3 +225,35 @@ func (f *form) stepInfo() string {
 	}
 	return v.Description
 }
+
+// reviewView renders effective settings and important execution effects before argv details.
+func (f *form) reviewView(project string) string {
+	var b strings.Builder
+	b.WriteString("Review " + f.Operation.Name + "\n\n")
+	if f.Operation.Destructive {
+		b.WriteString("This operation may change or delete persistent data.\n\n")
+	}
+	if f.Operation.Args[0] == "new" {
+		b.WriteString("Creates a directory and resolves dependencies.\nServices and migrations remain explicit.\n\n")
+	} else {
+		b.WriteString("Project: " + safe(project) + "\n\n")
+	}
+	if f.CommandDetails {
+		b.WriteString(safe(strings.Join(f.Args, " ")))
+	} else {
+		for _, v := range f.Operation.Fields {
+			if v.Flag == "inspect-store" && f.value("inspect") != "true" {
+				continue
+			}
+			value := safe(v.Value)
+			if value == "" {
+				value = "(configured default)"
+			}
+			fmt.Fprintf(&b, "%s: %s\n", v.Label, value)
+		}
+	}
+	if f.Error != "" {
+		b.WriteString("\n" + safe(f.Error))
+	}
+	return b.String()
+}

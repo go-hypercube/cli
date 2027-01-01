@@ -341,7 +341,9 @@ func TestSwitchStopsTasksBeforeChangingProject(t *testing.T) {
 		close(stopped)
 		return ctx.Err()
 	})
-	m.launch([]string{"--project", m.project, "serve"})
+	if _, err := m.launch([]string{"--project", m.project, "serve"}); err != nil {
+		t.Fatal(err)
+	}
 	<-started
 	previous := m.project
 	next := testProject(t)
@@ -496,7 +498,9 @@ func TestRestartCannotCrossSelectedProject(t *testing.T) {
 	executed := make(chan []string, 3)
 	m := testModel(t, func(_ context.Context, args []string, _ io.Writer) error { executed <- args; return nil })
 	original := m.project
-	m.launch([]string{"--project", original, "routes"})
+	if _, err := m.launch([]string{"--project", original, "routes"}); err != nil {
+		t.Fatal(err)
+	}
 	m.tasks.wg.Wait()
 	<-executed
 	m.project = testProject(t)
@@ -560,7 +564,9 @@ func TestReviewedInvocationIsDiscardedOnProjectSwitch(t *testing.T) {
 	if m.project == previous || m.form != nil || m.pendingArgs != nil {
 		t.Fatal("project switch retained frozen invocation")
 	}
-	m.launch(old)
+	if _, err := m.launch(old); err == nil {
+		t.Fatal("old project invocation accepted")
+	}
 	if !strings.Contains(m.notice, "previous project") {
 		t.Fatal("central invocation project guard missing")
 	}

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -91,33 +90,34 @@ func selectList(rows []string, selection, height int) string {
 func (m *model) formView() string {
 	f := m.form
 	if f.Review {
-		warning := ""
-		if f.Operation.Destructive {
-			warning = "\nA destructive confirmation follows."
-		}
-		if f.Operation.Args[0] == "new" {
-			warning = "\nGeneration writes a new directory and resolves dependencies.\nExternal services must be provisioned explicitly.\nInspect is opt-in; SQL storage needs explicit migrations."
-		}
-		return mint.Render("REVIEW  "+f.Operation.Name) + "\n\nProject: " + safe(m.project) + "\n\n" + safe(strings.Join(f.Args, " ")) + warning
+		lines := strings.Split(f.reviewView(m.project), "\n")
+		offset := min(f.ReviewOffset, max(0, len(lines)-1))
+		return strings.Join(lines[offset:], "\n")
 	}
 	return f.stepView()
 }
 
 // tasksView combines retained invocation states and a scrollable plain-text log.
 func (m *model) tasksView() string {
-	tasks := m.tasks.snapshot()
+	if m.taskID != 0 {
+		t := m.currentTask()
+		text := fmt.Sprintf("Task #%d / %s\n\n", t.ID, safe(t.State))
+		if createdProject(t) {
+			text += "Project created. Open it when you are ready.\n\n"
+		}
+		if len(t.Args) > 0 && t.Args[0] == "new" && (t.State == "failed" || t.State == "canceled") {
+			text += "Generation did not complete. Existing files are preserved.\nReview output and repair dependencies before retrying.\n\n"
+		}
+		return text + m.viewport.View()
+	}
 	var names []string
-	for _, t := range tasks {
+	for _, t := range m.tasks.snapshot() {
 		label := strings.Join(t.Args, " ")
 		if strings.Contains(strings.ToLower(label), strings.ToLower(m.search)) {
 			names = append(names, fmt.Sprintf("#%d %-10s %s", t.ID, t.State, safe(label)))
 		}
 	}
-	header := "TASKS  " + safe(m.search) + "\n" + selectList(names, m.selection, min(4, max(1, m.bodyHeight()-3)))
-	if m.taskID == 0 {
-		return header + "\n\nCompleted invocations remain here until history is full."
-	}
-	return header + "\n\nOUTPUT #" + strconv.Itoa(m.taskID) + "\n" + m.viewport.View() + ""
+	return "Tasks\n\n" + selectList(names, m.selection, max(1, m.bodyHeight()-2))
 }
 
 // inspectView renders redacted tables, selected history, and bounded diagnostics.

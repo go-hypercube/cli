@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -262,7 +261,7 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if m.section == "Processes" && m.taskID != 0 {
-			t := m.selectedTask()
+			t := m.currentTask()
 			if taskActive(t.State) {
 				m.tasks.stop(t.ID)
 				return nil
@@ -342,6 +341,16 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	case "q":
 		m.confirmation = "quit"
 	case "esc":
+		if m.section == "Processes" {
+			if m.taskID != 0 {
+				m.taskID = 0
+				return nil
+			}
+			return m.navigate("Overview")
+		}
+		if m.section == "Inspect" && m.inspect.detailID == "" {
+			return m.navigate("Overview")
+		}
 		if m.inspect.detailID != "" {
 			m.inspect.invalidate()
 		}
@@ -379,7 +388,14 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 		switch m.section {
 		case "Processes":
 			t := m.selectedTask()
+			if m.taskID != 0 {
+				t = m.currentTask()
+			}
 			if t.ID != 0 {
+				if len(t.Args) > 0 && t.Args[0] == "new" {
+					m.notice = "Creation cannot be restarted over an existing directory; review output for recovery"
+					return nil
+				}
 				if taskActive(t.State) {
 					m.notice = "Stop the task before restarting it"
 				} else {
@@ -389,7 +405,7 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 						m.pendingArgs = append([]string(nil), t.Args...)
 						m.confirmation = "destructive"
 					} else {
-						m.launch(t.Args)
+						_, _ = m.launch(t.Args)
 					}
 				}
 			}
@@ -483,6 +499,9 @@ func (m *model) activate() tea.Cmd {
 			return m.openOperation(ops[m.selection%len(ops)].Name)
 		}
 	case "Processes":
+		if createdProject(m.currentTask()) {
+			return m.openCreatedProject()
+		}
 		t := m.selectedTask()
 		m.taskID = t.ID
 		m.updateLogs()
@@ -594,14 +613,23 @@ func (m *model) formKey(key tea.KeyPressMsg) tea.Cmd {
 	if f.Review {
 		switch k {
 		case "esc":
+			f.CommandDetails = false
+			f.ReviewOffset = 0
 			f.Review = false
+			return f.initStep(m.width-4, m.bodyHeight())
+		case "v":
+			f.CommandDetails = !f.CommandDetails
+			f.ReviewOffset = 0
+		case "pgdown":
+			f.ReviewOffset += max(1, m.bodyHeight()-2)
+		case "pgup":
+			f.ReviewOffset = max(0, f.ReviewOffset-max(1, m.bodyHeight()-2))
 		case "enter":
 			if f.Operation.Destructive {
 				m.pendingArgs = f.Args
 				m.confirmation = "destructive"
 			} else {
-				m.launch(f.Args)
-				m.form = nil
+				_ = m.admitReviewed()
 			}
 		}
 		return nil
@@ -632,24 +660,25 @@ func (m *model) formKey(key tea.KeyPressMsg) tea.Cmd {
 }
 
 // launch delegates only validated CLI argv and retains the resulting task.
-func (m *model) launch(args []string) {
+func (m *model) launch(args []string) (int, error) {
 	if m.switching {
 		m.notice = "Wait for project tasks to stop before launching work"
-		return
+		return 0, errors.New(m.notice)
 	}
 	if project := invocationProject(args); project != "" && project != m.project {
 		m.notice = "Invocation belongs to a previous project; review it again for the selected project"
-		return
+		return 0, errors.New(m.notice)
 	}
 	id, err := m.tasks.start(args)
 	if err != nil {
 		m.notice = err.Error()
-		return
+		return 0, err
 	}
 	m.taskID = id
 	m.section = "Processes"
-	m.notice = "Started task " + strconv.Itoa(id)
+	m.notice = ""
 	m.updateLogs()
+	return id, nil
 }
 
 // confirmKey requires an affirmative key for destructive actions and shutdown.
@@ -667,9 +696,12 @@ func (m *model) confirmKey(k string) tea.Cmd {
 	case "quit":
 		return tea.Quit
 	case "destructive":
-		m.launch(m.pendingArgs)
+		if m.form != nil {
+			_ = m.admitReviewed()
+		} else {
+			_, _ = m.launch(m.pendingArgs)
+		}
 		m.pendingArgs = nil
-		m.form = nil
 	case "switch":
 		project := m.pendingProject
 		m.switching = true
@@ -856,6 +888,9 @@ func popRune(s string) string {
 
 // selectedTask returns the selected retained invocation, or a zero snapshot.
 func (m *model) selectedTask() task {
+	if m.taskID != 0 {
+		return m.currentTask()
+	}
 	tasks := m.tasks.snapshot()
 	var rows []task
 	for _, t := range tasks {

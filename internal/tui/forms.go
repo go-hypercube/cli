@@ -54,6 +54,10 @@ type operation struct {
 
 // form retains edit position and the review-stage invocation.
 type form struct {
+	// CommandDetails selects the separate literal argv review.
+	CommandDetails bool
+	// ReviewOffset scrolls long review settings on small terminals.
+	ReviewOffset int
 	// Drafts retains unfinished inputs across Back navigation.
 	Drafts map[int]string
 	// Width and Height retain the parent layout when moving between questions.
