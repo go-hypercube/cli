@@ -45,11 +45,8 @@ func (m *model) body() string {
 	}
 	if m.inputMode != "" {
 		label := map[string]string{"project": "Open project directory", "inspect-url": "Inspect dashboard URL (empty disables connection)", "inspect-headers": "Header environment variable name (JSON object)", "inspect-session": "Session headers (masked JSON object)", "inspect-search": "Inspect search (literal)", "inspect-category": "Inspect category (empty selects all)", "inspect-source": "Inspect source (empty selects all)", "inspect-status": "Inspect status (empty selects all)"}[m.inputMode]
-		value := safe(m.input)
-		if m.inputMode == "inspect-session" {
-			value = strings.Repeat("*", min(40, len(m.input)))
-		}
-		return label + "\n\n> " + value + "_"
+		m.ensureInputEditor()
+		return label + "\n\n" + m.inputEditor.View()
 	}
 	if m.palette {
 		rows := m.paletteNames()
@@ -63,27 +60,9 @@ func (m *model) body() string {
 		return m.tasksView()
 	case "Inspect":
 		return m.inspectView()
-	case "Create / Open":
-		return "PROJECT\n\n" + safe(m.project) + "\n\nEnter / o  Open a generated project\nn          Create a project\n\nDirectory selection only reads the project manifest.\nActive tasks require stop confirmation before switching."
-	case "Overview":
-		title := "Ready"
-		if m.project == "" {
-			title = "Open or create a project"
-		}
-		return mint.Render(title) + "\n\nNo application starts when you navigate.\nChoose an operation, review arguments, then execute.\n\n" + m.operationList() + "\n\nMemory queues cannot communicate across processes."
 	default:
-		return strings.ToUpper(m.section) + "  " + safe(m.search) + "\n\n" + m.operationList() + ""
+		return m.menuView()
 	}
-}
-
-// operationList renders only the visible page around the selected action.
-func (m *model) operationList() string {
-	ops := m.filteredOperations()
-	names := make([]string, len(ops))
-	for i, op := range ops {
-		names[i] = op.Name
-	}
-	return selectList(names, m.selection, max(1, m.bodyHeight()-3))
 }
 
 // selectList renders a bounded keyboard-selectable page.

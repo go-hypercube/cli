@@ -298,6 +298,9 @@ func prefillCreate(f *form, args []string) {
 	}
 }
 
+// ErrProjectNotFound identifies ordinary startup outside a generated project.
+var ErrProjectNotFound = errors.New("no generated project found")
+
 // projectPath resolves an existing generated project without invoking bootstrap.
 func projectPath(path string) (string, error) {
 	directory, err := filepath.Abs(path)
@@ -322,7 +325,7 @@ func projectPath(path string) (string, error) {
 		}
 		parent := filepath.Dir(directory)
 		if parent == directory {
-			return "", errors.New("no .hypercube.json found; create a project first")
+			return "", ErrProjectNotFound
 		}
 		directory = parent
 	}

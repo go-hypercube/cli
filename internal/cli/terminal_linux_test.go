@@ -74,7 +74,7 @@ func TestTerminalWorkspacePTY(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("terminal did not render")
 	}
-	if _, err := master.WriteString("qy"); err != nil {
+	if _, err := master.WriteString("\x03"); err != nil {
 		t.Fatal(err)
 	}
 	select {

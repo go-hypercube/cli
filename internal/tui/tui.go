@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -30,6 +31,8 @@ type Options struct {
 	Output io.Writer
 	// Project selects the session's initial project directory.
 	Project string
+	// ProjectExplicit distinguishes an explicitly requested path from startup discovery.
+	ProjectExplicit bool
 	// NoMotion disables decorative motion; the workspace uses no animations.
 	NoMotion bool
 	// InspectURL is an optional mounted read-only dashboard URL.
@@ -77,11 +80,8 @@ type model struct {
 	switching bool
 	// width and height track the last terminal resize.
 	width, height int
-	// section and navigation select the current screen and sidebar row.
-	section    string
-	navigation int
-	// sidebarFocus distinguishes navigation from screen actions.
-	sidebarFocus bool
+	// section selects the current focused destination.
+	section string
 	// palette, filterMode, search, and selection control searchable action navigation.
 	palette, filterMode bool
 	search              string
@@ -95,8 +95,11 @@ type model struct {
 	// pendingProject retains a validated switch destination.
 	pendingProject string
 	// inputMode and input handle open-project and Inspect filter editing.
-	inputMode string
-	input     string
+	// inputEditor owns cursor editing; inputEditorMode identifies its context.
+	inputEditor     textinput.Model
+	inputEditorMode string
+	inputMode       string
+	input           string
 	// pathChoices and pathIndex support filesystem directory completion.
 	pathChoices []string
 	pathIndex   int
@@ -114,7 +117,7 @@ type model struct {
 }
 
 // sections lists stable workspace destinations.
-var sections = []string{"Overview", "Routes", "Database", "Commands", "Generate", "Outbox", "Processes", "Inspect", "Create / Open"}
+var sections = []string{"Overview", "Run", "Routes", "Database", "Commands", "Generate", "Outbox", "Processes", "Inspect", "Create / Open"}
 
 // mint and muted provide restrained terminal branding.
 var (
@@ -131,7 +134,11 @@ func newModel(ctx context.Context, options Options, tasks *manager, workers *syn
 	if project, err := projectPath(m.project); err == nil {
 		m.project = project
 	} else {
-		m.notice = err.Error()
+		if !errors.Is(err, ErrProjectNotFound) || options.ProjectExplicit {
+			m.notice = err.Error()
+			m.inputMode = "project"
+			m.input = m.project
+		}
 		m.project = ""
 	}
 	m.inspect.configure(options.InspectURL, options.InspectHeadersEnv)
@@ -140,7 +147,14 @@ func newModel(ctx context.Context, options Options, tasks *manager, workers *syn
 			if op.Args[0] == "new" {
 				m.form = prepareForm(op)
 				prefillCreate(m.form, options.CreateArgs)
-				m.section = "Generate"
+				m.section = "Overview"
+				for _, index := range m.form.visibleFields() {
+					v := m.form.Operation.Fields[index]
+					if v.Required && v.Value == "" {
+						m.form.Focus = index
+						break
+					}
+				}
 				break
 			}
 		}
@@ -214,6 +228,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.form != nil && !m.form.Review {
 			return m, m.form.updateStep(msg, m.project)
 		}
+		if m.inputMode != "" {
+			msg.Content = bounded(safe(msg.Content))
+			return m, m.updateInput(msg)
+		}
 		m.appendInput(safe(msg.Content))
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
@@ -228,16 +246,35 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	k := key.String()
 	if k == "ctrl+c" {
-		if m.form != nil && m.confirmation == "" {
+		if m.confirmation != "" {
+			m.confirmation = ""
+			return nil
+		}
+		if m.form != nil {
 			m.form = nil
 			return nil
 		}
-		if m.confirmation == "quit" {
+		if m.inputMode != "" {
+			m.inputMode = ""
+			m.input = ""
+			m.inputEditor = textinput.New()
+			m.inputEditorMode = ""
+			return nil
+		}
+		if m.section == "Processes" && m.taskID != 0 {
+			t := m.selectedTask()
+			if taskActive(t.State) {
+				m.tasks.stop(t.ID)
+				return nil
+			}
+		}
+		if m.tasks.active() == 0 {
 			return tea.Quit
 		}
 		m.confirmation = "quit"
 		return nil
 	}
+
 	if m.switching {
 		return nil
 	}
@@ -291,6 +328,13 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 		m.selection = 0
 		return nil
 	}
+	if m.section != "Processes" && m.section != "Inspect" {
+		switch k {
+		case "enter", "esc", "up", "down", "j", "k", "left", "right", "tab":
+			return m.updateMenu(key)
+		}
+	}
+
 	switch k {
 	case "?":
 		m.help = true
@@ -301,12 +345,9 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 		if m.inspect.detailID != "" {
 			m.inspect.invalidate()
 		}
-		m.sidebarFocus = true
 		m.search = ""
 		m.inspect.detailID = ""
 		m.viewport.GotoTop()
-	case "tab":
-		m.sidebarFocus = !m.sidebarFocus
 	case "/":
 		if m.section == "Inspect" {
 			m.inputMode = "inspect-search"
@@ -316,32 +357,10 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 			m.search = ""
 		}
 	case "up", "k":
-		if m.sidebarFocus {
-			m.navigation = (m.navigation + len(sections) - 1) % len(sections)
-		} else {
-			m.selection = max(0, m.selection-1)
-		}
+		m.selection = max(0, m.selection-1)
 	case "down", "j":
-		if m.sidebarFocus {
-			m.navigation = (m.navigation + 1) % len(sections)
-		} else {
-			m.selection++
-		}
-	case "left":
-		if m.width < 100 {
-			m.navigation = (m.navigation + len(sections) - 1) % len(sections)
-			return m.navigate(sections[m.navigation])
-		}
-	case "right":
-		if m.width < 100 {
-			m.navigation = (m.navigation + 1) % len(sections)
-			return m.navigate(sections[m.navigation])
-		}
+		m.selection++
 	case "enter":
-		if m.sidebarFocus {
-			m.sidebarFocus = false
-			return m.navigate(sections[m.navigation])
-		}
 		return m.activate()
 	case "o":
 		m.inputMode = "project"
@@ -490,7 +509,6 @@ func (m *model) openOperation(name string) tea.Cmd {
 	for _, op := range operations() {
 		if op.Name == name {
 			m.form = prepareForm(op)
-			m.sidebarFocus = false
 			m.palette = false
 			return m.form.initStep(m.width-4, m.bodyHeight())
 		}
@@ -536,7 +554,7 @@ func (m *model) paletteKey(key tea.KeyPressMsg) tea.Cmd {
 			case "Inspect connection":
 				m.inputMode = "inspect-url"
 				m.input = m.options.InspectURL
-			case "Processes", "Inspect", "Overview", "Routes", "Database", "Commands", "Generate", "Outbox", "Create / Open":
+			case "Processes", "Inspect", "Overview", "Run", "Routes", "Database", "Commands", "Generate", "Outbox", "Create / Open":
 				return m.navigate(name)
 			default:
 				return m.openOperation(name)
@@ -630,7 +648,6 @@ func (m *model) launch(args []string) {
 	}
 	m.taskID = id
 	m.section = "Processes"
-	m.sidebarFocus = false
 	m.notice = "Started task " + strconv.Itoa(id)
 	m.updateLogs()
 }
@@ -675,6 +692,21 @@ func (m *model) confirmKey(k string) tea.Cmd {
 
 // inputKey edits project paths, connection settings, and Inspect filters.
 func (m *model) inputKey(key tea.KeyPressMsg) tea.Cmd {
+	m.ensureInputEditor()
+	switch key.String() {
+	case "enter", "esc", "tab", "ctrl+u":
+	default:
+		return m.updateInput(key)
+	}
+	defer func() {
+		if m.inputMode == "" {
+			m.inputEditor = textinput.New()
+			m.inputEditorMode = ""
+		} else {
+			m.inputEditor.SetValue(m.input)
+		}
+	}()
+
 	switch key.String() {
 	case "esc":
 		m.input = ""
@@ -871,13 +903,15 @@ func operationSection(op operation, section string) bool {
 	command := op.Args[0]
 	switch section {
 	case "Routes":
-		return command == "routes" || command == "serve"
+		return command == "routes"
 	case "Database":
 		return command == "migrate" || command == "seed"
 	case "Commands":
 		return command == "command" || command == "schedule"
 	case "Generate":
-		return command == "make" || command == "new"
+		return command == "make"
+	case "Run":
+		return command == "serve" || command == "worker"
 	case "Outbox":
 		return command == "outbox"
 	default:

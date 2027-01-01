@@ -42,7 +42,13 @@ func terminalWorkspace(ctx context.Context, args []string, in io.Reader, out io.
 	if !interactive(in, out) {
 		return errors.New("tui requires interactive input and output terminals; use hypercube --help for ordinary commands")
 	}
-	return tui.Run(ctx, tui.Options{Input: in, Output: out, Project: *project, NoMotion: *motion, InspectURL: *endpoint, InspectHeadersEnv: *headers, CreateArgs: createArgs, Execute: func(task context.Context, argv []string, writer io.Writer) error {
+	explicit := false
+	f.Visit(func(v *flag.Flag) {
+		if v.Name == "project" {
+			explicit = true
+		}
+	})
+	return tui.Run(ctx, tui.Options{ProjectExplicit: explicit, Input: in, Output: out, Project: *project, NoMotion: *motion, InspectURL: *endpoint, InspectHeadersEnv: *headers, CreateArgs: createArgs, Execute: func(task context.Context, argv []string, writer io.Writer) error {
 		return Run(task, argv, nil, writer, writer)
 	}})
 }

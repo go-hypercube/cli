@@ -67,9 +67,10 @@ func (m *model) selectionInfo() string {
 	if m.section == "Processes" || m.section == "Inspect" {
 		return ""
 	}
-	ops := m.filteredOperations()
-	if len(ops) == 0 {
+	items := m.menuItems()
+	if len(items) == 0 {
 		return ""
 	}
-	return ops[m.selection%len(ops)].Description
+	item := items[max(0, m.selection)%len(items)].(menuItem)
+	return item.info
 }
