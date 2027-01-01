@@ -15,7 +15,7 @@ func (m *model) View() tea.View {
 	if m.form != nil {
 		title = "Hypercube / " + m.form.Operation.Name
 	}
-	if m.width < 60 || m.height < 18 {
+	if (m.width < 60 || m.height < 18) && m.confirmation == "" {
 		body = "Resize terminal to at least 60 columns x 18 rows.\nTasks remain owned while this screen is visible."
 	}
 	if m.notice != "" {
@@ -31,29 +31,29 @@ func (m *model) body() string {
 		case "quit":
 			return fmt.Sprintf("Exit workspace?\n\n%d active tasks will be canceled and joined.", m.tasks.active())
 		case "switch":
-			return "Switch project?\n\nAll active project tasks must stop before switching.\nDestination: " + safe(m.pendingProject) + ""
+			return "Switch project?\n\nAll active project tasks must stop before switching.\nDestination: " + safe(m.pendingProject)
 		default:
-			return "Confirm destructive operation\n\n" + safe(strings.Join(m.pendingArgs, " ")) + "\n\nThis may change or delete persistent application data."
+			return "Confirm destructive operation\n\nThis may change or delete persistent application data.\n\n" + formattedInvocation(m.pendingArgs)
 		}
 	}
 	if m.help {
-		text := "Keyboard reference\n\nEnter     Open a choice, continue a step, or execute review\nEscape    Back while retaining the current draft\nCtrl+C    Cancel a flow, quit a menu, or stop active output\nUp/Down   Choose an item; text fields own cursor editing\nTab       Complete directory paths in Open\nCtrl+U    Clear an editable Open or Inspect value\nCtrl+P    Search actions from menus\nv         Show exact command on review\nPgUp/Down Scroll review, task output, and Inspect details\ns / r     Stop / restart the selected task\na         Inspect actions: filters, paging and connection\n\nNavigation never starts application services.\nInspect remains read-only. Memory queues are process-local."
+		text := "Keyboard reference\n\nEnter     Open a choice, continue a step, or execute review\nEscape    Back while retaining the current draft\nCtrl+C    Cancel a flow, quit a menu, or stop active output\nUp/Down   Choose an item; text fields own cursor editing\nTab       Complete directory paths in Open\nCtrl+U    Clear an editable Open or Inspect value\nCtrl+P    Search actions from menus\nv         Show exact arguments on review\nPgUp/Down Scroll review, task output, and Inspect details\ns / r     Stop / restart the selected task\na         Inspect actions: filters, paging and connection\n\nNavigation never starts application services.\nInspect remains read-only. Memory queues are process-local."
 
 		lines := strings.Split(text, "\n")
 		offset := min(m.helpOffset, max(0, len(lines)-5))
-		return strings.Join(lines[offset:], "\n") + ""
+		return strings.Join(lines[offset:], "\n")
 	}
 	if m.actionMenu != "" {
 		return m.menuView()
 	}
 	if m.inputMode != "" {
-		label := map[string]string{"project": "Open project directory", "inspect-url": "Inspect dashboard URL (empty disables connection)", "inspect-headers": "Header environment variable name (JSON object)", "inspect-session": "Session headers (masked JSON object)", "inspect-search": "Inspect search (literal)", "inspect-category": "Inspect category (empty selects all)", "inspect-source": "Inspect source (empty selects all)", "inspect-status": "Inspect status (empty selects all)"}[m.inputMode]
+		label := map[string]string{"menu-filter": "Filter actions or tasks", "project": "Open project directory", "inspect-url": "Inspect dashboard URL (empty disables connection)", "inspect-headers": "Header environment variable name (JSON object)", "inspect-session": "Session headers (masked JSON object)", "inspect-search": "Inspect search (literal)", "inspect-category": "Inspect category (empty selects all)", "inspect-source": "Inspect source (empty selects all)", "inspect-status": "Inspect status (empty selects all)"}[m.inputMode]
 		m.ensureInputEditor()
 		return label + "\n\n" + m.inputEditor.View()
 	}
 	if m.palette {
 		rows := m.paletteNames()
-		return "Command palette\n\n> " + safe(m.search) + "_\n\n" + selectList(rows, m.selection, max(1, m.bodyHeight()-3)) + ""
+		return "Command palette\n\n> " + safe(m.search) + "_\n\n" + selectList(rows, m.selection, max(1, m.bodyHeight()-5))
 	}
 	if m.form != nil {
 		return m.formView()
@@ -94,9 +94,13 @@ func selectList(rows []string, selection, height int) string {
 func (m *model) formView() string {
 	f := m.form
 	if f.Review {
-		lines := strings.Split(f.reviewView(m.project), "\n")
+		lines := strings.Split(ansi.Wrap(f.reviewView(m.project), max(1, m.width-4), ""), "\n")
 		offset := min(f.ReviewOffset, max(0, len(lines)-1))
-		return strings.Join(lines[offset:], "\n")
+		text := strings.Join(lines[offset:], "\n")
+		if offset > 0 && f.Operation.Destructive {
+			text = "This operation may change or delete persistent data.\n\n" + text
+		}
+		return text
 	}
 	return f.stepView()
 }
@@ -154,7 +158,7 @@ func (m *model) inspectView() string {
 	d := s.diagnostics
 	fmt.Fprintf(&b, "Drops %d / bus %d  storage errors %d  redaction errors %d\nRetention %d entries / %d bytes  evicted %d / truncated %d\n", d.QueueDrops, d.Bus.Total.Dropped, d.StorageFailures, d.RedactionFailures, d.Retention.Entries, d.Retention.Bytes, d.Retention.Evicted, d.Retention.HistoryTruncated)
 	if s.detail != nil && s.detailID != "" {
-		b.WriteString(m.viewport.View() + "")
+		b.WriteString(m.viewport.View())
 	} else {
 		names := make([]string, len(s.page.Entries))
 		for i, e := range s.page.Entries {

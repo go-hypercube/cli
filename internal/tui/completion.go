@@ -46,16 +46,19 @@ func (m *model) openCreatedProject() tea.Cmd {
 func (m *model) admitReviewed() error {
 	args, err := m.form.invocation(m.project)
 	if err != nil {
+		m.form.ReviewOffset = 0
 		m.form.Error = err.Error()
 		return err
 	}
 	if m.project == "" && m.form.Operation.Args[0] != "new" {
 		err = errors.New("open or create a project first")
+		m.form.ReviewOffset = 0
 		m.form.Error = err.Error()
 		return err
 	}
 	_, err = m.launch(args)
 	if err != nil {
+		m.form.ReviewOffset = 0
 		m.form.Error = err.Error()
 		return err
 	}

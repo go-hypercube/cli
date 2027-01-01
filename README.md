@@ -34,7 +34,7 @@ The interface shows one full-screen step at a time. Without a project, choose
 Create project or Open project. With a project open, choose a category and then an
 action. Creation and command setup ask one question per screen; timeouts, version
 overrides and output settings are behind Advanced options. Review shows effective
-settings before anything runs. Use `v` on review to inspect the exact command.
+settings before anything runs. Use `v` on review to inspect the exact argument list.
 
 There is one bottom action bar. Information about the highlighted option appears
 directly above it and updates before you accept that option. Enter continues or

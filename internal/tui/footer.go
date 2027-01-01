@@ -26,12 +26,19 @@ func (m *model) screenKeys() []key.Binding {
 	enter := binding("enter", "Enter", "Open")
 	back := binding("esc", "Esc", "Back")
 	quit := binding("ctrl+c", "Ctrl+C", "Quit")
-	if m.width < 60 || m.height < 18 {
-		return []key.Binding{quit}
-	}
 	if m.confirmation != "" {
 		return []key.Binding{binding("enter", "Enter", "Confirm"), binding("esc", "Esc", "Return")}
 	}
+	if m.width < 60 || m.height < 18 {
+		if m.form != nil || m.inputMode != "" {
+			return []key.Binding{binding("ctrl+c", "Ctrl+C", "Cancel")}
+		}
+		if m.section == "Processes" && taskActive(m.currentTask().State) {
+			return []key.Binding{binding("ctrl+c", "Ctrl+C", "Stop")}
+		}
+		return []key.Binding{quit}
+	}
+
 	if m.help {
 		return []key.Binding{back, binding("down", "Up/Down", "Scroll")}
 	}
@@ -51,14 +58,27 @@ func (m *model) screenKeys() []key.Binding {
 		return []key.Binding{enter, back, binding("down", "Up/Down", "Choose")}
 	}
 	if m.section == "Processes" {
-		if createdProject(m.currentTask()) {
-			return []key.Binding{binding("enter", "Enter", "Open project"), back}
+		scroll := binding("pgdown", "PgUp/Down", "Scroll")
+		if m.taskID == 0 {
+			if m.selectedTask().ID == 0 {
+				return []key.Binding{back, quit}
+			}
+			return []key.Binding{enter, back, quit, binding("down", "Up/Down", "Choose")}
 		}
-		if m.taskID != 0 && taskActive(m.currentTask().State) {
-			return []key.Binding{binding("ctrl+c", "Ctrl+C", "Stop"), back, binding("pgdown", "PgUp/Down", "Scroll")}
+		t := m.currentTask()
+		if createdProject(t) {
+			return []key.Binding{binding("enter", "Enter", "Open project"), back, scroll}
 		}
-		return []key.Binding{enter, back, binding("s", "s", "Stop"), binding("r", "r", "Restart")}
+		if taskActive(t.State) {
+			return []key.Binding{binding("ctrl+c", "Ctrl+C", "Stop"), back, scroll}
+		}
+		keys := []key.Binding{back, scroll, quit}
+		if len(t.Args) > 0 && t.Args[0] != "new" && (invocationProject(t.Args) == "" || invocationProject(t.Args) == m.project) {
+			keys = append(keys, binding("r", "r", "Restart"))
+		}
+		return keys
 	}
+
 	if m.section == "Inspect" {
 		return []key.Binding{enter, back, binding("a", "a", "Actions")}
 	}
@@ -67,6 +87,9 @@ func (m *model) screenKeys() []key.Binding {
 
 // selectionInfo returns explanatory copy only for the current selectable content.
 func (m *model) selectionInfo() string {
+	if m.width < 60 || m.height < 18 {
+		return ""
+	}
 	if m.confirmation != "" || m.help || m.inputMode != "" || m.palette {
 		return ""
 	}

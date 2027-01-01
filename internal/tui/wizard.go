@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -48,6 +49,12 @@ func (f *form) initStep(width, height int) tea.Cmd {
 	var control huh.Field
 	if f.Focus == len(f.Operation.Fields) {
 		f.Draft = "Use defaults"
+		if f.Advanced {
+			f.Draft = "Customize"
+		}
+		if draft, ok := f.Drafts[f.Focus]; ok {
+			f.Draft = draft
+		}
 		control = huh.NewSelect[string]().Title("Advanced options").Options(huh.NewOption("Use defaults", "Use defaults"), huh.NewOption("Customize", "Customize")).Value(&f.Draft)
 	} else {
 		v := f.Operation.Fields[f.Focus]
@@ -65,7 +72,23 @@ func (f *form) initStep(width, height int) tea.Cmd {
 			control = huh.NewInput().Title(v.Label).Value(&f.Draft).CharLimit(64 << 10)
 		}
 	}
-	f.Editor = huh.NewForm(huh.NewGroup(control)).WithTheme(huh.ThemeFunc(terminalFormTheme)).WithShowHelp(false).WithShowErrors(false).WithWidth(max(1, width)).WithHeight(max(1, height-3))
+	keys := huh.NewDefaultKeyMap()
+	// Only advertised choice navigation is enabled: Huh's filtered/jump selection does not update its accessor consistently in this pinned version.
+	keys.Quit.SetKeys()
+	keys.Input.Next.SetKeys()
+	keys.Input.Prev.SetKeys()
+	keys.Input.Submit.SetKeys()
+	keys.Select.Next.SetKeys()
+	keys.Select.Prev.SetKeys()
+	keys.Select.Submit.SetKeys()
+	keys.Select.GotoTop.SetKeys()
+	keys.Select.GotoBottom.SetKeys()
+	keys.Select.HalfPageUp.SetKeys()
+	keys.Select.HalfPageDown.SetKeys()
+	keys.Select.Filter.SetKeys()
+	keys.Select.SetFilter.SetKeys()
+	keys.Select.ClearFilter.SetKeys()
+	f.Editor = huh.NewForm(huh.NewGroup(control)).WithKeyMap(keys).WithTheme(huh.ThemeFunc(terminalFormTheme)).WithShowHelp(false).WithShowErrors(false).WithWidth(max(1, width)).WithHeight(max(1, height-3))
 	return f.Editor.Init()
 }
 
@@ -85,6 +108,7 @@ func (f *form) updateStep(msg tea.Msg, project string) tea.Cmd {
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "enter" {
 		if f.Focus == len(f.Operation.Fields) {
 			f.AdvancedDecided = true
+			delete(f.Drafts, f.Focus)
 			if f.Draft == "Customize" {
 				f.Advanced = true
 				f.History = append(f.History, f.Focus)
@@ -207,35 +231,6 @@ func (f *form) stepInfo() string {
 	if text := v.ChoiceDescriptions[f.Draft]; text != "" {
 		return text
 	}
-	switch v.Label {
-	case "directory":
-		return "A new directory will be created; existing folders are kept."
-	case "module":
-		return "The Go module path identifies imports in your project."
-	case "database":
-		switch f.Draft {
-		case "none":
-			return "No database will be configured."
-		case "sqlite":
-			return "SQLite stores data in a local file. Requires CGO and a C compiler."
-		case "postgres":
-			return "Requires a running PostgreSQL server."
-		case "mysql":
-			return "Requires a running MySQL server."
-		}
-	case "queue":
-		if f.Draft == "memory" {
-			return "Memory queues are process-local and cannot communicate across processes."
-		}
-	case "inspect":
-		return "Inspect is opt-in and exposes authorized read-only diagnostic history."
-	case "inspect-store":
-		if f.Draft == "sql" {
-			return "SQL history requires a database and explicit infrastructure migrations."
-		}
-	case "outbox":
-		return "Outbox requires a database and queue; migrations remain explicit."
-	}
 	return v.Description
 }
 
@@ -252,7 +247,7 @@ func (f *form) reviewView(project string) string {
 		b.WriteString("Project: " + safe(project) + "\n\n")
 	}
 	if f.CommandDetails {
-		b.WriteString(safe(strings.Join(f.Args, " ")))
+		b.WriteString(formattedInvocation(f.Args))
 	} else {
 		for _, v := range f.Operation.Fields {
 			if v.Flag == "inspect-store" && f.value("inspect") != "true" {
@@ -294,4 +289,13 @@ func terminalFormTheme(dark bool) *huh.Styles {
 	s.Focused.TextInput.Cursor = mint
 	s.Blurred = s.Focused
 	return s
+}
+
+// formattedInvocation preserves individual argv boundaries and escapes control characters for review.
+func formattedInvocation(args []string) string {
+	var b strings.Builder
+	for i, arg := range args {
+		fmt.Fprintf(&b, "%d: %s\n", i, strconv.Quote(arg))
+	}
+	return b.String()
 }

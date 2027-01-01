@@ -115,7 +115,7 @@ func operations() []operation {
 	output := func() field {
 		return field{Label: "json", Flag: "json", Value: "false", Choices: []string{"false", "true"}}
 	}
-	return []operation{
+	catalog := []operation{
 		{Name: "Serve", Args: []string{"serve"}, Fields: []field{textField("addr", ""), timeout()}, LongRunning: true},
 		{Name: "Routes", Args: []string{"routes"}, Fields: []field{output(), timeout()}},
 		{Name: "Migrate status", Args: []string{"migrate", "status"}, Fields: []field{ns(), output(), timeout()}},
@@ -136,6 +136,10 @@ func operations() []operation {
 		{Name: "Scaffold", Args: []string{"make"}, Fields: []field{{Label: "kind", Choices: []string{"migration", "seeder", "handler", "job", "command"}, Required: true}, {Label: "name", Required: true}}},
 		{Name: "Create project", Args: []string{"new"}, Fields: []field{{Label: "directory", Required: true}, {Label: "module", Flag: "module", Required: true}, choiceField("database", "none", "sqlite", "postgres", "mysql"), choiceField("cache", "memory", "sql", "redis", "valkey"), choiceField("queue", "none", "memory", "sql", "redis", "valkey", "rabbitmq", "sqs"), choiceField("storage", "none", "local", "s3"), choiceField("outbox", "false", "true"), choiceField("inspect", "false", "true"), choiceField("inspect-store", "memory", "sql"), textField("framework-version", starter.FrameworkVersion), durationField("install-timeout", "5m")}},
 	}
+	for i := range catalog {
+		describe(&catalog[i])
+	}
+	return catalog
 }
 
 // prepareForm clones an operation and appends launcher timeout controls.
@@ -144,6 +148,7 @@ func prepareForm(op operation) *form {
 	if len(op.Args) > 0 && op.Args[0] != "new" {
 		op.Fields = append(op.Fields, durationField("build-timeout", "5m"), durationField("shutdown-timeout", "2m"))
 	}
+	describe(&op)
 	f := &form{Operation: op}
 	f.captureDefaults()
 	fields := f.visibleFields()

@@ -124,6 +124,8 @@ func (m *model) updateMenu(msg tea.Msg) tea.Cmd {
 
 // beginInput starts an isolated standard text editor.
 func (m *model) beginInput(mode, value string) tea.Cmd {
+	m.pathChoices = nil
+	m.pathIndex = 0
 	m.inputMode, m.input = mode, value
 	m.inputEditorMode = ""
 	return m.ensureInputEditor()
@@ -154,8 +156,17 @@ func (m *model) ensureInputEditor() tea.Cmd {
 // updateInput routes standard text editing and keeps canonical validation input bounded.
 func (m *model) updateInput(msg tea.Msg) tea.Cmd {
 	m.ensureInputEditor()
+	m.pathChoices = nil
+	m.pathIndex = 0
 	var cmd tea.Cmd
 	m.inputEditor, cmd = m.inputEditor.Update(msg)
 	m.input = bounded(m.inputEditor.Value())
 	return cmd
+}
+
+// closePalette restores the menu's independent query and selection.
+func (m *model) closePalette() {
+	m.palette = false
+	m.search = m.paletteOriginSearch
+	m.selection = m.paletteOriginSelection
 }

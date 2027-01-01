@@ -66,6 +66,11 @@ func Run(ctx context.Context, options Options) error {
 
 // model retains all session navigation, forms, tasks, and read-only Inspect data.
 type model struct {
+	// pendingInspectURL is committed only with accepted header settings.
+	pendingInspectURL string
+	// paletteOriginSearch and paletteOriginSelection restore the menu after palette dismissal.
+	paletteOriginSearch    string
+	paletteOriginSelection int
 	// actionMenu identifies a focused secondary action menu.
 	actionMenu string
 	// actionOrigin restores the preceding entry selection on Back.
@@ -85,10 +90,10 @@ type model struct {
 	width, height int
 	// section selects the current focused destination.
 	section string
-	// palette, filterMode, search, and selection control searchable action navigation.
-	palette, filterMode bool
-	search              string
-	selection           int
+	// palette, search, and selection control searchable action navigation.
+	palette   bool
+	search    string
+	selection int
 	// form is nil outside command editing and review.
 	form *form
 	// confirmation names an explicit pending destructive, switch, or quit decision.
@@ -262,6 +267,8 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 			m.input = ""
 			m.inputEditor = textinput.New()
 			m.inputEditorMode = ""
+			m.pendingInspectURL = ""
+			m.pathChoices = nil
 			return nil
 		}
 		if m.section == "Processes" && m.taskID != 0 {
@@ -281,18 +288,32 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	if m.switching {
 		return nil
 	}
-	if k == "ctrl+p" && m.form == nil && m.inputMode == "" && m.actionMenu == "" {
-		m.palette = !m.palette
-		m.search = ""
-		m.selection = 0
+	if k == "ctrl+p" && m.form == nil && m.inputMode == "" && m.actionMenu == "" && !m.help && m.confirmation == "" && m.width >= 60 && m.height >= 18 {
+		if m.palette {
+			m.closePalette()
+		} else {
+			m.paletteOriginSearch = m.search
+			m.paletteOriginSelection = m.selection
+			m.palette = true
+			m.search = ""
+			m.selection = 0
+		}
 		return nil
 	}
+	if m.confirmation != "" {
+		return m.confirmKey(k)
+	}
 	if m.width < 60 || m.height < 18 {
-		if k == "q" {
+		if k == "q" && m.form == nil && m.inputMode == "" {
+			if m.tasks.active() > 0 {
+				m.confirmation = "quit"
+				return nil
+			}
 			return tea.Quit
 		}
 		return nil
 	}
+
 	if m.help {
 		switch k {
 		case "down", "j", "pgdown":
@@ -320,20 +341,7 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	if m.form != nil {
 		return m.formKey(key)
 	}
-	if m.filterMode {
-		switch k {
-		case "esc", "enter":
-			m.filterMode = false
-		case "backspace":
-			m.search = popRune(m.search)
-		default:
-			if key.Text != "" {
-				m.search = bounded(m.search + key.Text)
-			}
-		}
-		m.selection = 0
-		return nil
-	}
+
 	if m.section != "Processes" && m.section != "Inspect" {
 		switch k {
 		case "enter", "esc", "up", "down", "j", "k", "left", "right", "tab":
@@ -369,8 +377,7 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 			m.inputMode = "inspect-search"
 			m.input = m.inspect.query.Search
 		} else {
-			m.filterMode = true
-			m.search = ""
+			return m.beginInput("menu-filter", m.search)
 		}
 	case "up", "k":
 		m.selection = max(0, m.selection-1)
@@ -492,6 +499,7 @@ func (m *model) navigate(section string) tea.Cmd {
 	m.selection = 0
 	m.viewport.GotoTop()
 	if section == "Processes" {
+		m.taskID = 0
 		m.updateLogs()
 	}
 	if section == "Inspect" {
@@ -564,7 +572,7 @@ func (m *model) filteredOperations() []operation {
 func (m *model) paletteKey(key tea.KeyPressMsg) tea.Cmd {
 	switch key.String() {
 	case "esc":
-		m.palette = false
+		m.closePalette()
 	case "up":
 		m.selection = max(0, m.selection-1)
 	case "down":
@@ -573,8 +581,10 @@ func (m *model) paletteKey(key tea.KeyPressMsg) tea.Cmd {
 		names := m.paletteNames()
 		if len(names) > 0 {
 			name := names[m.selection%len(names)]
-			m.palette = false
+			m.closePalette()
 			switch name {
+			case "Help":
+				m.help = true
 			case "Inspect session headers":
 				m.inputMode = "inspect-session"
 				m.input = ""
@@ -607,6 +617,11 @@ func (m *model) paletteNames() []string {
 	all := append([]string{"Open project", "Inspect connection", "Inspect session headers"}, sections...)
 	for _, op := range operations() {
 		all = append(all, op.Name)
+	}
+	if m.project == "" {
+		all = []string{"Open project", "Create project", "Help", "Inspect", "Inspect connection", "Inspect session headers"}
+	} else {
+		all = append(all, "Help")
 	}
 	var result []string
 	for _, name := range all {
@@ -765,6 +780,7 @@ func (m *model) inputKey(key tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		m.input = ""
 		m.inputMode = ""
+		m.pendingInspectURL = ""
 		m.pathChoices = nil
 	case "backspace":
 		m.input = popRune(m.input)
@@ -794,8 +810,13 @@ func (m *model) inputKey(key tea.KeyPressMsg) tea.Cmd {
 			} else {
 				m.selectProject(project)
 			}
+		case "menu-filter":
+			m.search = m.input
+			m.selection = 0
+			m.inputMode = ""
+			return nil
 		case "inspect-url":
-			m.options.InspectURL = m.input
+			m.pendingInspectURL = m.input
 			m.inputMode = "inspect-headers"
 			m.input = m.options.InspectHeadersEnv
 		case "inspect-session":
@@ -826,6 +847,19 @@ func (m *model) inputKey(key tea.KeyPressMsg) tea.Cmd {
 			m.inputMode = ""
 			return m.refreshInspect()
 		case "inspect-headers":
+			if m.pendingInspectURL != "" {
+				headers, err := inspectclient.HeadersFromEnv(m.input)
+				if err != nil {
+					m.notice = "Inspect header settings are invalid"
+					return nil
+				}
+				if _, err := inspectclient.New(m.pendingInspectURL, headers); err != nil {
+					m.notice = "Inspect URL or header settings are invalid"
+					return nil
+				}
+			}
+			m.options.InspectURL = m.pendingInspectURL
+			m.pendingInspectURL = ""
 			m.options.InspectHeadersEnv = m.input
 			m.inputMode = ""
 			m.inspect.configure(m.options.InspectURL, m.input)
@@ -889,7 +923,7 @@ func (m *model) appendInput(text string) {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\n", " "), "\r", "")
 	if m.inputMode != "" {
 		m.input = bounded(m.input + text)
-	} else if m.palette || m.filterMode {
+	} else if m.palette {
 		m.search = bounded(m.search + text)
 	} else if m.form != nil && !m.form.Review {
 		field := &m.form.Operation.Fields[m.form.Focus]

@@ -120,6 +120,9 @@ func TestWizardAdvancedBackReturnsToChoice(t *testing.T) {
 	if m.form == nil || m.form.Focus != len(m.form.Operation.Fields) {
 		t.Fatal("Back from customization did not restore Advanced choice")
 	}
+	if m.form.Draft != "Customize" {
+		t.Fatal("Back reset the accepted customization choice")
+	}
 }
 
 // TestWizardCustomizationOnlyAsksAdvancedFields avoids repeating ordinary arguments between controls.
