@@ -32,6 +32,9 @@ func (m *model) screenKeys() []key.Binding {
 	if m.help {
 		return []key.Binding{back, binding("down", "Up/Down", "Scroll")}
 	}
+	if m.actionMenu != "" {
+		return []key.Binding{enter, back, binding("down", "Up/Down", "Choose")}
+	}
 	if m.inputMode != "" {
 		return []key.Binding{binding("enter", "Enter", "Apply"), back, binding("ctrl+u", "Ctrl+U", "Clear")}
 	}
@@ -54,7 +57,7 @@ func (m *model) screenKeys() []key.Binding {
 		return []key.Binding{enter, back, binding("s", "s", "Stop"), binding("r", "r", "Restart")}
 	}
 	if m.section == "Inspect" {
-		return []key.Binding{enter, back, binding("/", "/", "Search"), binding("r", "r", "Refresh")}
+		return []key.Binding{enter, back, binding("a", "a", "Actions")}
 	}
 	return []key.Binding{enter, back, quit, binding("down", "Up/Down", "Choose")}
 }
@@ -62,6 +65,13 @@ func (m *model) screenKeys() []key.Binding {
 // selectionInfo returns explanatory copy only for the current selectable content.
 func (m *model) selectionInfo() string {
 	if m.confirmation != "" || m.help || m.inputMode != "" || m.palette {
+		return ""
+	}
+	if m.actionMenu != "" {
+		items := m.inspectActionItems()
+		if len(items) > 0 {
+			return items[max(0, m.selection)%len(items)].(menuItem).info
+		}
 		return ""
 	}
 	if m.form != nil {

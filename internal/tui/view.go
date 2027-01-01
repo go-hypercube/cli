@@ -42,6 +42,9 @@ func (m *model) body() string {
 		offset := min(m.helpOffset, max(0, len(lines)-5))
 		return strings.Join(lines[offset:], "\n") + ""
 	}
+	if m.actionMenu != "" {
+		return m.menuView()
+	}
 	if m.inputMode != "" {
 		label := map[string]string{"project": "Open project directory", "inspect-url": "Inspect dashboard URL (empty disables connection)", "inspect-headers": "Header environment variable name (JSON object)", "inspect-session": "Session headers (masked JSON object)", "inspect-search": "Inspect search (literal)", "inspect-category": "Inspect category (empty selects all)", "inspect-source": "Inspect source (empty selects all)", "inspect-status": "Inspect status (empty selects all)"}[m.inputMode]
 		m.ensureInputEditor()

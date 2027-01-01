@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/go-hypercube/cli/internal/tui/inspectclient"
 )
@@ -176,4 +177,67 @@ func (s *inspectState) invalidate() {
 	}
 	s.generation++
 	s.inflight = false
+}
+
+// shouldRefreshInspect restricts live requests to an unobstructed list or detail view.
+func (m *model) shouldRefreshInspect() bool {
+	return m.section == "Inspect" && m.actionMenu == "" && m.inputMode == "" && !m.help && !m.palette && m.form == nil && !m.inspect.paused && !m.inspect.inflight
+}
+
+// inspectActionItems exposes secondary operations through a focused, described menu.
+func (m *model) inspectActionItems() []list.Item {
+	entries := []menuItem{
+		{"Search", "/", "Search captured entries using literal text."},
+		{"Category filter", "t", "Choose an observation category, or leave empty for all."},
+		{"Source filter", "u", "Choose an observation source, or leave empty for all."},
+		{"Status filter", "v", "Choose an observation status, or leave empty for all."},
+		{"Failures only", "f", "Toggle the failures-only filter."},
+		{"Pause or resume", "p", "Control periodic refresh without changing captured history."},
+		{"Refresh now", "r", "Read the latest authorized diagnostic snapshot."},
+		{"First page", "[", "Return to the first page of filtered observations."},
+		{"Next page", "]", "Read the next page when a cursor is available."},
+		{"Connection", "connection", "Set the dashboard URL and authentication environment variable."},
+		{"Session headers", "headers", "Edit masked session authentication headers without saving credentials."},
+	}
+	if m.inspect.detailID != "" {
+		entries = append(entries, menuItem{"Activity timeline", "activity", "Read related execution activity."}, menuItem{"Message timeline", "message", "Read correlated dispatch and delivery history."})
+	}
+	items := make([]list.Item, len(entries))
+	for i, entry := range entries {
+		items[i] = entry
+	}
+	return items
+}
+
+// updateInspectActions returns to Inspect before applying a deliberately selected action.
+func (m *model) updateInspectActions(msg tea.Msg) tea.Cmd {
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		if key.String() == "esc" {
+			m.actionMenu = ""
+			m.selection = m.actionOrigin
+			return nil
+		}
+		if key.String() == "enter" {
+			l := m.menuList()
+			item, ok := l.SelectedItem().(menuItem)
+			if !ok {
+				return nil
+			}
+			m.actionMenu = ""
+			m.selection = m.actionOrigin
+			switch item.target {
+			case "connection":
+				return m.beginInput("inspect-url", m.options.InspectURL)
+			case "headers":
+				return m.beginInput("inspect-session", "")
+			case "activity", "message":
+				m.inspect.invalidate()
+				m.inspect.by = item.target
+				return m.refreshInspect()
+			default:
+				return m.key(tea.KeyPressMsg{Code: rune(item.target[0]), Text: item.target})
+			}
+		}
+	}
+	return m.updateMenu(msg)
 }

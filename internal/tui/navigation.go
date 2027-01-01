@@ -29,6 +29,9 @@ func (i menuItem) FilterValue() string { return i.label }
 
 // menuItems returns only reachable actions for the selected project context.
 func (m *model) menuItems() []list.Item {
+	if m.actionMenu == "inspect" {
+		return m.inspectActionItems()
+	}
 	var entries []menuItem
 	switch m.section {
 	case "Overview":
@@ -66,6 +69,8 @@ func (m *model) menuList() list.Model {
 	l.SetShowStatusBar(false)
 	l.SetShowPagination(false)
 	l.SetShowHelp(false)
+	l.KeyMap.Quit.SetEnabled(false)
+	l.KeyMap.ForceQuit.SetEnabled(false)
 	l.SetFilteringEnabled(false)
 	if len(items) > 0 {
 		l.Select(max(0, m.selection) % len(items))

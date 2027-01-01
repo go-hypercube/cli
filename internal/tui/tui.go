@@ -66,6 +66,10 @@ func Run(ctx context.Context, options Options) error {
 
 // model retains all session navigation, forms, tasks, and read-only Inspect data.
 type model struct {
+	// actionMenu identifies a focused secondary action menu.
+	actionMenu string
+	// actionOrigin restores the preceding entry selection on Back.
+	actionOrigin int
 	// ctx and workers own asynchronous dashboard requests.
 	ctx     context.Context
 	workers *sync.WaitGroup
@@ -193,7 +197,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updateLogs()
 		}
 		var refresh tea.Cmd
-		if m.section == "Inspect" && !m.inspect.paused && !m.inspect.inflight && time.Since(m.inspect.attempted) >= 2*time.Second {
+		if m.shouldRefreshInspect() && time.Since(m.inspect.attempted) >= 2*time.Second {
 			refresh = m.refreshInspect()
 		}
 		return m, tea.Batch(heartbeat(), refresh)
@@ -277,7 +281,7 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	if m.switching {
 		return nil
 	}
-	if k == "ctrl+p" && m.form == nil && m.inputMode == "" {
+	if k == "ctrl+p" && m.form == nil && m.inputMode == "" && m.actionMenu == "" {
 		m.palette = !m.palette
 		m.search = ""
 		m.selection = 0
@@ -303,6 +307,9 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.confirmation != "" {
 		return m.confirmKey(k)
+	}
+	if m.actionMenu != "" {
+		return m.updateInspectActions(key)
 	}
 	if m.inputMode != "" {
 		return m.inputKey(key)
@@ -441,14 +448,18 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 			m.inputMode = "inspect-status"
 			m.input = m.inspect.query.Status
 		}
-	case "a", "m":
+	case "a":
+		if m.section == "Inspect" {
+			m.inspect.invalidate()
+			m.actionOrigin = m.selection
+			m.actionMenu = "inspect"
+			m.selection = 0
+			return nil
+		}
+	case "m":
 		if m.section == "Inspect" && m.inspect.detailID != "" {
 			m.inspect.invalidate()
-			if k == "a" {
-				m.inspect.by = "activity"
-			} else {
-				m.inspect.by = "message"
-			}
+			m.inspect.by = "message"
 			return m.refreshInspect()
 		}
 	case "]":
