@@ -97,3 +97,40 @@ func TestWizardInputOwnership(t *testing.T) {
 		t.Fatal("editor keys activated unrelated actions")
 	}
 }
+
+// TestWizardAdvancedOnlyAction begins at Advanced rather than exposing hidden controls.
+func TestWizardAdvancedOnlyAction(t *testing.T) {
+	m := testModel(t, nil)
+	m.openOperation("Routes")
+	if m.form.Focus != len(m.form.Operation.Fields) {
+		t.Fatal("advanced-only action exposed a hidden field")
+	}
+}
+
+// TestWizardAdvancedBackReturnsToChoice keeps Advanced options as its own navigable step.
+func TestWizardAdvancedBackReturnsToChoice(t *testing.T) {
+	m := testModel(t, nil)
+	m.openOperation("Routes")
+	if !strings.HasPrefix(m.form.stepView(), "Step 1\n") {
+		t.Fatal("hidden fields affected visible step numbering")
+	}
+	m.form.updateStep(tea.KeyPressMsg{Code: tea.KeyDown}, m.project)
+	m.form.updateStep(press("enter"), m.project)
+	m.key(press("esc"))
+	if m.form == nil || m.form.Focus != len(m.form.Operation.Fields) {
+		t.Fatal("Back from customization did not restore Advanced choice")
+	}
+}
+
+// TestWizardCustomizationOnlyAsksAdvancedFields avoids repeating ordinary arguments between controls.
+func TestWizardCustomizationOnlyAsksAdvancedFields(t *testing.T) {
+	f := findForm(t, "Command run")
+	f.Focus = len(f.Operation.Fields)
+	f.initStep(76, 18)
+	f.updateStep(tea.KeyPressMsg{Code: tea.KeyDown}, "project")
+	f.updateStep(press("enter"), "project")
+	f.updateStep(press("enter"), "project")
+	if !advancedField(f.Operation.Fields[f.Focus]) {
+		t.Fatal("customization repeated a primary question")
+	}
+}

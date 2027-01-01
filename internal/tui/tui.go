@@ -124,8 +124,8 @@ var sections = []string{"Overview", "Run", "Routes", "Database", "Commands", "Ge
 
 // mint and muted provide restrained terminal branding.
 var (
-	mint  = lipgloss.NewStyle().Foreground(lipgloss.Color("#6BF5DF"))
-	muted = lipgloss.NewStyle().Foreground(lipgloss.Color("#899398"))
+	mint  = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
+	muted = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 )
 
 // newModel prepares a session without executing project commands.
@@ -651,6 +651,17 @@ func (m *model) formKey(key tea.KeyPressMsg) tea.Cmd {
 			f.Drafts = map[int]string{}
 		}
 		f.Drafts[f.Focus] = f.Draft
+		if len(f.History) > 0 {
+			last := len(f.History) - 1
+			f.Focus = f.History[last]
+			f.History = f.History[:last]
+			f.Error = ""
+			return f.initStep(m.width-4, m.bodyHeight())
+		}
+		if f.Focus == len(f.Operation.Fields) && len(f.visibleFields()) == 0 {
+			m.form = nil
+			return nil
+		}
 		if f.Focus == 0 {
 			m.form = nil
 			return nil
@@ -940,6 +951,7 @@ func (m *model) resize() {
 	if m.form != nil {
 		m.form.resizeStep(layout.BodyWidth, layout.BodyHeight)
 	}
+	m.inputEditor.SetWidth(max(1, layout.BodyWidth-4))
 	m.viewport.SetWidth(layout.BodyWidth)
 	m.viewport.SetHeight(max(1, layout.BodyHeight-8))
 }

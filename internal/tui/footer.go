@@ -15,6 +15,9 @@ func renderFooter(width int, bindings []key.Binding) string {
 	h := help.New()
 	h.SetWidth(max(1, width))
 	h.ShortSeparator = "   "
+	h.Styles.ShortKey = mint
+	h.Styles.ShortDesc = muted
+	h.Styles.ShortSeparator = muted
 	return h.ShortHelpView(bindings)
 }
 

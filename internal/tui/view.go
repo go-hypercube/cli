@@ -37,7 +37,8 @@ func (m *model) body() string {
 		}
 	}
 	if m.help {
-		text := "Keyboard reference\n\nCtrl+P    Search every command and workspace screen\n/         Filter actions/tasks or search Inspect\nArrows    Select; left/right changes explicit enum choices\nTab       Move focus; complete directory paths in Open\nEnter     Open, review, then execute\nEscape    Back, cancel overlay, or focus navigation\nCtrl+U    Clear an editable value\nPgUp/Down Scroll task logs and Inspect details\ns / c     Stop/cancel selected task    r restart/refresh\np         Pause Inspect live refresh\nt / u / v Inspect category / source / status filters\nf         Toggle Inspect failures-only filter\na / m     Related activity / message timeline\n[ / ]     First / next Inspect results page\no / n     Open / create project    q quit\n\nCommands receive explicit argv; no shell evaluation.\nInspect remains read-only. Memory queues are process-local."
+		text := "Keyboard reference\n\nEnter     Open a choice, continue a step, or execute review\nEscape    Back while retaining the current draft\nCtrl+C    Cancel a flow, quit a menu, or stop active output\nUp/Down   Choose an item; text fields own cursor editing\nTab       Complete directory paths in Open\nCtrl+U    Clear an editable Open or Inspect value\nCtrl+P    Search actions from menus\nv         Show exact command on review\nPgUp/Down Scroll review, task output, and Inspect details\ns / r     Stop / restart the selected task\na         Inspect actions: filters, paging and connection\n\nNavigation never starts application services.\nInspect remains read-only. Memory queues are process-local."
+
 		lines := strings.Split(text, "\n")
 		offset := min(m.helpOffset, max(0, len(lines)-5))
 		return strings.Join(lines[offset:], "\n") + ""

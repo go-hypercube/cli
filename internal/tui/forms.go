@@ -54,6 +54,10 @@ type operation struct {
 
 // form retains edit position and the review-stage invocation.
 type form struct {
+	// History contains only previous visible steps, bounded by the field catalog.
+	History []int
+	// Defaults retains initial or explicitly prefilled advanced settings.
+	Defaults map[int]string
 	// CommandDetails selects the separate literal argv review.
 	CommandDetails bool
 	// ReviewOffset scrolls long review settings on small terminals.
@@ -140,7 +144,15 @@ func prepareForm(op operation) *form {
 	if len(op.Args) > 0 && op.Args[0] != "new" {
 		op.Fields = append(op.Fields, durationField("build-timeout", "5m"), durationField("shutdown-timeout", "2m"))
 	}
-	return &form{Operation: op}
+	f := &form{Operation: op}
+	f.captureDefaults()
+	fields := f.visibleFields()
+	if len(fields) == 0 {
+		f.Focus = len(op.Fields)
+	} else {
+		f.Focus = fields[0]
+	}
+	return f
 }
 
 // validateField validates a typed value before any process or file write.
@@ -300,6 +312,7 @@ func prefillCreate(f *form, args []string) {
 			}
 		}
 	}
+	f.captureDefaults()
 }
 
 // ErrProjectNotFound identifies ordinary startup outside a generated project.

@@ -1,6 +1,6 @@
 # Focused terminal interaction design
 
-Status: the user approved the full-screen direction, one question per screen, one contextual footer, explicit driver choices, advanced settings behind a separate choice, and review before execution. The user subsequently requested information about the highlighted option directly above the footer. This document records that design and the implementation decisions proposed below; it does not authorize implementation.
+Status: the user approved the full-screen direction, one question per screen, one contextual footer, explicit driver choices, advanced settings behind a separate choice, and review before execution. The user subsequently requested information about the highlighted option directly above the footer. This document records that design and the implementation decisions proposed below; the user subsequently authorized implementation with “start”.
 
 ## Intent
 

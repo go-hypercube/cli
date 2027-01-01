@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 	"golang.org/x/mod/module"
 )
 
@@ -64,7 +65,7 @@ func (f *form) initStep(width, height int) tea.Cmd {
 			control = huh.NewInput().Title(v.Label).Value(&f.Draft).CharLimit(64 << 10)
 		}
 	}
-	f.Editor = huh.NewForm(huh.NewGroup(control)).WithShowHelp(false).WithShowErrors(false).WithWidth(max(1, width)).WithHeight(max(1, height-3))
+	f.Editor = huh.NewForm(huh.NewGroup(control)).WithTheme(huh.ThemeFunc(terminalFormTheme)).WithShowHelp(false).WithShowErrors(false).WithWidth(max(1, width)).WithHeight(max(1, height-3))
 	return f.Editor.Init()
 }
 
@@ -86,11 +87,18 @@ func (f *form) updateStep(msg tea.Msg, project string) tea.Cmd {
 			f.AdvancedDecided = true
 			if f.Draft == "Customize" {
 				f.Advanced = true
+				f.History = append(f.History, f.Focus)
 				for i, v := range f.Operation.Fields {
 					if advancedField(v) {
 						f.Focus = i
 						return f.initStep(f.Width, f.Height)
 					}
+				}
+			}
+			f.Advanced = false
+			for i, v := range f.Operation.Fields {
+				if advancedField(v) {
+					f.Operation.Fields[i].Value = f.Defaults[i]
 				}
 			}
 			return f.prepareReview(project)
@@ -105,12 +113,17 @@ func (f *form) updateStep(msg tea.Msg, project string) tea.Cmd {
 		delete(f.Drafts, f.Focus)
 		f.Error = ""
 		for _, index := range f.visibleFields() {
+			if advancedField(f.Operation.Fields[index]) != advancedField(candidate) {
+				continue
+			}
 			if index > f.Focus {
+				f.History = append(f.History, f.Focus)
 				f.Focus = index
 				return f.initStep(f.Width, f.Height)
 			}
 		}
-		if !f.AdvancedDecided {
+		if !advancedField(candidate) {
+			f.History = append(f.History, f.Focus)
 			f.Focus = len(f.Operation.Fields)
 			return f.initStep(f.Width, f.Height)
 		}
@@ -175,7 +188,7 @@ func (f *form) validateStep(v field) error {
 
 // stepView displays only the current question and its validation diagnostic.
 func (f *form) stepView() string {
-	text := fmt.Sprintf("Step %d\n\n", f.Focus+1)
+	text := fmt.Sprintf("Step %d\n\n", len(f.History)+1)
 	if f.Editor != nil {
 		text += f.Editor.View()
 	}
@@ -256,4 +269,29 @@ func (f *form) reviewView(project string) string {
 		b.WriteString("\n" + safe(f.Error))
 	}
 	return b.String()
+}
+
+// captureDefaults records advanced defaults without accepting any new driver selection.
+func (f *form) captureDefaults() {
+	f.Defaults = map[int]string{}
+	for i, v := range f.Operation.Fields {
+		if advancedField(v) {
+			f.Defaults[i] = v.Value
+		}
+	}
+}
+
+// terminalFormTheme uses terminal foreground colors and one accent without another frame.
+func terminalFormTheme(dark bool) *huh.Styles {
+	s := huh.ThemeBase(dark)
+	s.Focused.Base = lipgloss.NewStyle()
+	s.Focused.Card = s.Focused.Base
+	s.Focused.Title = lipgloss.NewStyle().Bold(true)
+	s.Focused.SelectedOption = mint
+	s.Focused.UnselectedOption = lipgloss.NewStyle()
+	s.Focused.SelectSelector = mint.SetString("> ")
+	s.Focused.TextInput.Prompt = mint
+	s.Focused.TextInput.Cursor = mint
+	s.Blurred = s.Focused
+	return s
 }

@@ -6,6 +6,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // menuItem describes a destination and the information shown while it is highlighted.
@@ -62,6 +63,9 @@ func (m *model) menuItems() []list.Item {
 func (m *model) menuList() list.Model {
 	d := list.NewDefaultDelegate()
 	d.ShowDescription = false
+	d.Styles.NormalTitle = lipgloss.NewStyle().PaddingLeft(2)
+	d.Styles.SelectedTitle = mint.Border(lipgloss.NormalBorder(), false, false, false, true).BorderForeground(lipgloss.Color("6")).PaddingLeft(1)
+	d.Styles.DimmedTitle = muted.PaddingLeft(2)
 	d.SetSpacing(0)
 	items := m.menuItems()
 	l := list.New(items, d, max(1, m.width-4), m.bodyHeight())
@@ -133,6 +137,11 @@ func (m *model) ensureInputEditor() tea.Cmd {
 	m.inputEditor = textinput.New()
 	m.inputEditor.CharLimit = 64 << 10
 	m.inputEditor.Prompt = "> "
+	styles := m.inputEditor.Styles()
+	styles.Focused.Prompt = mint
+	styles.Blurred.Prompt = muted
+	styles.Blurred.Text = lipgloss.NewStyle()
+	m.inputEditor.SetStyles(styles)
 	m.inputEditor.SetWidth(max(1, m.width-8))
 	m.inputEditor.SetValue(m.input)
 	if m.inputMode == "inspect-session" {

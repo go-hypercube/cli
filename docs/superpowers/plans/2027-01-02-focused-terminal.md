@@ -6,9 +6,9 @@
 
 **Architecture:** Retain the existing Bubble Tea session, command catalog, executor, task manager, and Inspect client. Render one active screen through shared measured chrome, use standard Huh/Bubbles controls inside it, and keep draft editing separate from validated executable argv. Route keys to the active screen before menu shortcuts.
 
-**Tech Stack:** Go 1.27.3; existing `charm.land/bubbletea/v2 v2.4.2`, `charm.land/bubbles/v2 v2.2.2`, `charm.land/lipgloss/v2 v2.1.2`; proposed `charm.land/huh/v2 v2.0.3`; existing ANSI and Linux PTY helpers.
+**Tech Stack:** Go 1.27.3; existing `charm.land/bubbletea/v2 v2.4.2`, `charm.land/bubbles/v2 v2.2.2`, `charm.land/lipgloss/v2 v2.1.2`; `charm.land/huh/v2 v2.0.3`; test-only `charm.land/cvt v1.0.0`; existing ANSI and Linux PTY helpers.
 
-**Spec:** [Focused terminal interaction design](../specs/2027-01-02-focused-terminal-design.md). Read it before executing any task. The user requested planning only; do not begin implementation until they request it. No execution method has been selected.
+**Spec:** [Focused terminal interaction design](../specs/2027-01-02-focused-terminal-design.md). Read it before executing any task. The user approved the design and subsequently requested implementation with “start”; native execution follows the proposal below.
 
 ## Global constraints
 
@@ -37,6 +37,7 @@ Paths are relative to `/home/nidal/mynidal/proj/go/go-hypercube/cli`.
 | File | Responsibility |
 | --- | --- |
 | `internal/tui/tui.go` | Session owner, event dispatch, active screen, admission, existing lifecycle integration. |
+| Create `internal/tui/completion.go` | Validated task admission and explicit post-generation Open. |
 | `internal/tui/view.go` | Screen/review/task/Inspect bodies; remove repeated legends and workspace frame. |
 | Create `internal/tui/layout.go` | Measured title/body/information/footer geometry and alternate-screen composition. |
 | Create `internal/tui/footer.go` | Shared screen key maps and one Bubbles help footer. |

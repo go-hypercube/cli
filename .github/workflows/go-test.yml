@@ -64,6 +64,11 @@ jobs:
           HYPERCUBE_TEST_PUBLISHED: "1"
         run: go test -race -count=1 -timeout=10m -v ./internal/starter -run 'TestGeneratedProjects|TestGeneratedOutbox|TestGeneratedInspect'
 
+      - name: Exercise real terminal creation and generated runtime
+        env:
+          HYPERCUBE_TEST_PUBLISHED: "1"
+        run: go test -race -count=1 -timeout=10m -v ./internal/cli -run '^TestTerminalCreateRuntimePTY$'
+
   windows-runtime:
     needs: approval
     name: Windows runtime
