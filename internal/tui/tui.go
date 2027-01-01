@@ -150,7 +150,12 @@ func newModel(ctx context.Context, options Options, tasks *manager, workers *syn
 }
 
 // Init schedules the owned session heartbeat; it never boots a project.
-func (m *model) Init() tea.Cmd { return heartbeat() }
+func (m *model) Init() tea.Cmd {
+	if m.form != nil {
+		return tea.Batch(heartbeat(), m.form.initStep(m.width-4, m.bodyHeight()))
+	}
+	return heartbeat()
+}
 
 // heartbeatMsg updates task snapshots and coordinates live refresh timing.
 type heartbeatMsg time.Time
@@ -206,9 +211,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.switching = false
 		m.selectProject(msg.project)
 	case tea.PasteMsg:
+		if m.form != nil && !m.form.Review {
+			return m, m.form.updateStep(msg, m.project)
+		}
 		m.appendInput(safe(msg.Content))
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
+	}
+	if m.form != nil && !m.form.Review {
+		return m, m.form.updateStep(msg, m.project)
 	}
 	return m, nil
 }
@@ -217,6 +228,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	k := key.String()
 	if k == "ctrl+c" {
+		if m.form != nil && m.confirmation == "" {
+			m.form = nil
+			return nil
+		}
 		if m.confirmation == "quit" {
 			return tea.Quit
 		}
@@ -226,7 +241,7 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 	if m.switching {
 		return nil
 	}
-	if k == "ctrl+p" {
+	if k == "ctrl+p" && m.form == nil && m.inputMode == "" {
 		m.palette = !m.palette
 		m.search = ""
 		m.selection = 0
@@ -333,7 +348,7 @@ func (m *model) key(key tea.KeyPressMsg) tea.Cmd {
 		m.input = m.project
 		m.pathChoices = nil
 	case "n":
-		m.openOperation("Create project")
+		return m.openOperation("Create project")
 	case "s", "c":
 		if m.section == "Processes" {
 			if t := m.selectedTask(); t.ID != 0 {
@@ -446,7 +461,7 @@ func (m *model) activate() tea.Cmd {
 	case "Overview", "Routes", "Database", "Commands", "Generate", "Outbox":
 		ops := m.filteredOperations()
 		if len(ops) > 0 {
-			m.openOperation(ops[m.selection%len(ops)].Name)
+			return m.openOperation(ops[m.selection%len(ops)].Name)
 		}
 	case "Processes":
 		t := m.selectedTask()
@@ -471,15 +486,16 @@ func (m *model) activate() tea.Cmd {
 }
 
 // openOperation selects a fresh editable typed operation form.
-func (m *model) openOperation(name string) {
+func (m *model) openOperation(name string) tea.Cmd {
 	for _, op := range operations() {
 		if op.Name == name {
 			m.form = prepareForm(op)
 			m.sidebarFocus = false
 			m.palette = false
-			return
+			return m.form.initStep(m.width-4, m.bodyHeight())
 		}
 	}
+	return nil
 }
 
 // filteredOperations applies a literal case-insensitive palette filter.
@@ -523,7 +539,7 @@ func (m *model) paletteKey(key tea.KeyPressMsg) tea.Cmd {
 			case "Processes", "Inspect", "Overview", "Routes", "Database", "Commands", "Generate", "Outbox", "Create / Open":
 				return m.navigate(name)
 			default:
-				m.openOperation(name)
+				return m.openOperation(name)
 			}
 		}
 	case "backspace":
@@ -572,58 +588,29 @@ func (m *model) formKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	switch k {
-	case "esc":
-		m.form = nil
-	case "tab", "down":
-		f.Focus = (f.Focus + 1) % len(f.Operation.Fields)
-	case "shift+tab", "up":
-		f.Focus = (f.Focus + len(f.Operation.Fields) - 1) % len(f.Operation.Fields)
-	case "enter":
-		args, err := f.invocation(m.project)
-		if err != nil {
-			f.Error = err.Error()
-		} else if m.project == "" && f.Operation.Args[0] != "new" {
-			f.Error = "Open or create a project first"
-		} else {
-			f.Args = args
-			f.Review = true
-			f.Error = ""
+	if k == "esc" {
+		m.form.Args = nil
+		if f.Drafts == nil {
+			f.Drafts = map[int]string{}
 		}
-	case "left", "right", " ":
-		field := &f.Operation.Fields[f.Focus]
-		if len(field.Choices) > 0 {
-			idx := -1
-			for i, c := range field.Choices {
-				if c == field.Value {
-					idx = i
-				}
+		f.Drafts[f.Focus] = f.Draft
+		if f.Focus == 0 {
+			m.form = nil
+			return nil
+		}
+		indices := f.visibleFields()
+		previous := 0
+		for _, i := range indices {
+			if i >= f.Focus {
+				break
 			}
-			if k == "left" {
-				idx = (idx + len(field.Choices) - 1) % len(field.Choices)
-			} else {
-				idx = (idx + 1) % len(field.Choices)
-			}
-			field.Value = field.Choices[idx]
-		} else if key.Text != "" {
-			field.Value = bounded(field.Value + key.Text)
+			previous = i
 		}
-	case "backspace":
-		field := &f.Operation.Fields[f.Focus]
-		if len(field.Choices) == 0 {
-			field.Value = popRune(field.Value)
-		}
-	case "ctrl+u":
-		f.Operation.Fields[f.Focus].Value = ""
-	default:
-		if key.Text != "" {
-			field := &f.Operation.Fields[f.Focus]
-			if len(field.Choices) == 0 {
-				field.Value = bounded(field.Value + key.Text)
-			}
-		}
+		f.Focus = previous
+		f.Error = ""
+		return f.initStep(m.width-4, m.bodyHeight())
 	}
-	return nil
+	return f.updateStep(key, m.project)
 }
 
 // launch delegates only validated CLI argv and retains the resulting task.
@@ -872,6 +859,9 @@ func (m *model) bodyHeight() int {
 // resize sizes owned viewports using the same geometry as the frame renderer.
 func (m *model) resize() {
 	layout := measureLayout(m.width, m.height, m.selectionInfo())
+	if m.form != nil {
+		m.form.resizeStep(layout.BodyWidth, layout.BodyHeight)
+	}
 	m.viewport.SetWidth(layout.BodyWidth)
 	m.viewport.SetHeight(max(1, layout.BodyHeight-8))
 }

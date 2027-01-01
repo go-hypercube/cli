@@ -121,34 +121,7 @@ func (m *model) formView() string {
 		}
 		return mint.Render("REVIEW  "+f.Operation.Name) + "\n\nProject: " + safe(m.project) + "\n\n" + safe(strings.Join(f.Args, " ")) + warning
 	}
-	var b strings.Builder
-	b.WriteString(mint.Render(f.Operation.Name) + "\n\n")
-	height := max(1, m.bodyHeight()-3)
-	start := max(0, f.Focus-height+1)
-	end := min(len(f.Operation.Fields), start+height)
-	for i := start; i < end; i++ {
-		field := f.Operation.Fields[i]
-		value := safe(field.Value)
-		if value == "" {
-			if len(field.Choices) > 0 {
-				value = "<choose: " + strings.Join(field.Choices, " | ") + ">"
-			} else {
-				value = "<empty>"
-			}
-		}
-		line := fmt.Sprintf("  %-22s %s", field.Label, value)
-		if i == f.Focus {
-			line = mint.Render("> " + strings.TrimPrefix(line, "  "))
-		}
-		b.WriteString(line + "\n")
-	}
-	if len(f.Operation.Fields) > height {
-		fmt.Fprintf(&b, "\nField %d / %d", f.Focus+1, len(f.Operation.Fields))
-	}
-	if f.Error != "" {
-		b.WriteString("\n" + safe(f.Error))
-	}
-	return b.String()
+	return f.stepView()
 }
 
 // tasksView combines retained invocation states and a scrollable plain-text log.

@@ -1,0 +1,227 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
+	"golang.org/x/mod/module"
+)
+
+// advancedField identifies execution controls kept behind the Advanced choice.
+func advancedField(f field) bool {
+	return strings.Contains(f.Flag, "timeout") || f.Flag == "framework-version" || f.Flag == "json" || f.Flag == "lease-duration"
+}
+
+// visibleFields returns applicable canonical indices in their original order.
+func (f *form) visibleFields() []int {
+	var out []int
+	for i, v := range f.Operation.Fields {
+		if v.Flag == "inspect-store" && f.value("inspect") != "true" {
+			continue
+		}
+		if advancedField(v) && !f.Advanced {
+			continue
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+// value retrieves a canonical field by its stable label.
+func (f *form) value(label string) string {
+	for _, v := range f.Operation.Fields {
+		if v.Label == label {
+			return v.Value
+		}
+	}
+	return ""
+}
+
+// initStep builds one standard control with an uncommitted preview value.
+func (f *form) initStep(width, height int) tea.Cmd {
+	f.Width, f.Height = width, height
+	var control huh.Field
+	if f.Focus == len(f.Operation.Fields) {
+		f.Draft = "Use defaults"
+		control = huh.NewSelect[string]().Title("Advanced options").Options(huh.NewOption("Use defaults", "Use defaults"), huh.NewOption("Customize", "Customize")).Value(&f.Draft)
+	} else {
+		v := f.Operation.Fields[f.Focus]
+		f.Draft = v.Value
+		if draft, ok := f.Drafts[f.Focus]; ok {
+			f.Draft = draft
+		}
+		if len(v.Choices) > 0 {
+			options := make([]huh.Option[string], len(v.Choices))
+			for i, choice := range v.Choices {
+				options[i] = huh.NewOption(choice, choice)
+			}
+			control = huh.NewSelect[string]().Title(v.Label).Options(options...).Value(&f.Draft)
+		} else {
+			control = huh.NewInput().Title(v.Label).Value(&f.Draft).CharLimit(64 << 10)
+		}
+	}
+	f.Editor = huh.NewForm(huh.NewGroup(control)).WithShowHelp(false).WithShowErrors(false).WithWidth(max(1, width)).WithHeight(max(1, height-3))
+	return f.Editor.Init()
+}
+
+// resizeStep resizes the active control without discarding the draft or selection.
+func (f *form) resizeStep(width, height int) {
+	f.Width, f.Height = width, height
+	if f.Editor != nil {
+		f.Editor.WithWidth(max(1, width)).WithHeight(max(1, height-3))
+	}
+}
+
+// updateStep delegates editing to Huh while Enter explicitly commits one value.
+func (f *form) updateStep(msg tea.Msg, project string) tea.Cmd {
+	if f.Editor == nil {
+		f.initStep(76, 18)
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "enter" {
+		if f.Focus == len(f.Operation.Fields) {
+			f.AdvancedDecided = true
+			if f.Draft == "Customize" {
+				f.Advanced = true
+				for i, v := range f.Operation.Fields {
+					if advancedField(v) {
+						f.Focus = i
+						return f.initStep(f.Width, f.Height)
+					}
+				}
+			}
+			return f.prepareReview(project)
+		}
+		candidate := f.Operation.Fields[f.Focus]
+		candidate.Value = f.Draft
+		if err := f.validateStep(candidate); err != nil {
+			f.Error = err.Error()
+			return nil
+		}
+		f.Operation.Fields[f.Focus].Value = f.Draft
+		delete(f.Drafts, f.Focus)
+		f.Error = ""
+		for _, index := range f.visibleFields() {
+			if index > f.Focus {
+				f.Focus = index
+				return f.initStep(f.Width, f.Height)
+			}
+		}
+		if !f.AdvancedDecided {
+			f.Focus = len(f.Operation.Fields)
+			return f.initStep(f.Width, f.Height)
+		}
+		return f.prepareReview(project)
+	}
+	if paste, ok := msg.(tea.PasteMsg); ok {
+		paste.Content = bounded(safe(paste.Content))
+		msg = paste
+	}
+	_, cmd := f.Editor.Update(msg)
+	f.Draft = bounded(f.Draft)
+	return cmd
+}
+
+// prepareReview freezes only a currently valid invocation.
+func (f *form) prepareReview(project string) tea.Cmd {
+	args, err := f.invocation(project)
+	if err != nil {
+		f.Error = err.Error()
+		return nil
+	}
+	if project == "" && f.Operation.Args[0] != "new" {
+		f.Error = "Open or create a project first"
+		return nil
+	}
+	f.Args = args
+	f.Review = true
+	f.Error = ""
+	return nil
+}
+
+// validateStep rejects invalid typed values and dependency choices before advancement.
+func (f *form) validateStep(v field) error {
+	if err := validateField(v); err != nil {
+		return err
+	}
+	if f.Operation.Args[0] != "new" {
+		return nil
+	}
+	switch v.Label {
+	case "module":
+		if err := module.CheckPath(v.Value); err != nil {
+			return errors.New("module must be a valid Go module path")
+		}
+	case "directory":
+		if _, err := os.Stat(v.Value); err == nil {
+			return errors.New("destination already exists; choose a new directory")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect destination: %w", err)
+		}
+	case "cache", "queue", "inspect-store":
+		if v.Value == "sql" && f.value("database") == "none" {
+			return errors.New("SQL selections require a database")
+		}
+	case "outbox":
+		if v.Value == "true" && (f.value("database") == "none" || f.value("queue") == "none") {
+			return errors.New("outbox requires a database and queue")
+		}
+	}
+	return nil
+}
+
+// stepView displays only the current question and its validation diagnostic.
+func (f *form) stepView() string {
+	text := fmt.Sprintf("Step %d\n\n", f.Focus+1)
+	if f.Editor != nil {
+		text += f.Editor.View()
+	}
+	if f.Error != "" {
+		text += "\n" + safe(f.Error)
+	}
+	return text
+}
+
+// stepInfo explains the highlighted value before it is accepted.
+func (f *form) stepInfo() string {
+	if f.Focus == len(f.Operation.Fields) {
+		return "Use the current defaults, or customize version and execution controls."
+	}
+	v := f.Operation.Fields[f.Focus]
+	if text := v.ChoiceDescriptions[f.Draft]; text != "" {
+		return text
+	}
+	switch v.Label {
+	case "directory":
+		return "A new directory will be created; existing folders are kept."
+	case "module":
+		return "The Go module path identifies imports in your project."
+	case "database":
+		switch f.Draft {
+		case "none":
+			return "No database will be configured."
+		case "sqlite":
+			return "SQLite stores data in a local file. Requires CGO and a C compiler."
+		case "postgres":
+			return "Requires a running PostgreSQL server."
+		case "mysql":
+			return "Requires a running MySQL server."
+		}
+	case "queue":
+		if f.Draft == "memory" {
+			return "Memory queues are process-local and cannot communicate across processes."
+		}
+	case "inspect":
+		return "Inspect is opt-in and exposes authorized read-only diagnostic history."
+	case "inspect-store":
+		if f.Draft == "sql" {
+			return "SQL history requires a database and explicit infrastructure migrations."
+		}
+	case "outbox":
+		return "Outbox requires a database and queue; migrations remain explicit."
+	}
+	return v.Description
+}

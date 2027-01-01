@@ -219,7 +219,9 @@ func TestDestructiveActionRequiresReviewAndConfirmation(t *testing.T) {
 	executed := make(chan []string, 1)
 	m := testModel(t, func(_ context.Context, args []string, _ io.Writer) error { executed <- args; return nil })
 	m.openOperation("Migrate down")
-	m.key(press("enter"))
+	for i := 0; i < 10 && !m.form.Review; i++ {
+		m.key(press("enter"))
+	}
 	if !m.form.Review {
 		t.Fatal("did not enter review")
 	}
@@ -545,7 +547,9 @@ func TestReviewedInvocationIsDiscardedOnProjectSwitch(t *testing.T) {
 	m := testModel(t, nil)
 	previous := m.project
 	m.openOperation("Migrate down")
-	m.formKey(press("enter"))
+	for i := 0; i < 10 && !m.form.Review; i++ {
+		m.formKey(press("enter"))
+	}
 	old := append([]string(nil), m.form.Args...)
 	if !m.form.Review {
 		t.Fatal("missing review")

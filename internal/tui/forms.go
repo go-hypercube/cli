@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/huh/v2"
+
 	"github.com/go-hypercube/cli/internal/starter"
 	"golang.org/x/mod/module"
 )
@@ -52,6 +54,18 @@ type operation struct {
 
 // form retains edit position and the review-stage invocation.
 type form struct {
+	// Drafts retains unfinished inputs across Back navigation.
+	Drafts map[int]string
+	// Width and Height retain the parent layout when moving between questions.
+	Width, Height int
+	// Editor owns the current standard form control.
+	Editor *huh.Form
+	// Draft previews the current input without accepting it into argv.
+	Draft string
+	// Advanced exposes execution controls after an explicit customization choice.
+	Advanced bool
+	// AdvancedDecided records whether the defaults/customization decision was accepted.
+	AdvancedDecided bool
 	// Operation is the selected action and its editable arguments.
 	Operation operation
 	// Focus identifies the currently edited field.

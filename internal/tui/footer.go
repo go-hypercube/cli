@@ -39,7 +39,7 @@ func (m *model) screenKeys() []key.Binding {
 		if m.form.Review {
 			return []key.Binding{binding("enter", "Enter", "Execute"), binding("esc", "Esc", "Edit")}
 		}
-		return []key.Binding{binding("enter", "Enter", "Review"), back, binding("tab", "Tab", "Next field"), binding("right", "Left/Right", "Choose")}
+		return []key.Binding{binding("enter", "Enter", "Continue"), back, binding("ctrl+c", "Ctrl+C", "Cancel"), binding("down", "Up/Down", "Choose")}
 	}
 	if m.palette {
 		return []key.Binding{enter, back, binding("down", "Up/Down", "Choose")}
@@ -62,11 +62,7 @@ func (m *model) selectionInfo() string {
 		if m.form.Review {
 			return ""
 		}
-		f := m.form.Operation.Fields[m.form.Focus]
-		if text := f.ChoiceDescriptions[f.Value]; text != "" {
-			return text
-		}
-		return f.Description
+		return m.form.stepInfo()
 	}
 	if m.section == "Processes" || m.section == "Inspect" {
 		return ""
