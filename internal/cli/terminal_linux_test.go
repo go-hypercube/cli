@@ -56,7 +56,7 @@ func TestTerminalWorkspacePTY(t *testing.T) {
 			n, err := master.Read(buffer)
 			if n > 0 && !announced {
 				output.Write(buffer[:n])
-				if strings.Contains(output.String(), "HYPERCUBE") {
+				if strings.Contains(output.String(), "Hypercube") {
 					announced = true
 					rendered <- struct{}{}
 				}

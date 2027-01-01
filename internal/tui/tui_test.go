@@ -426,8 +426,8 @@ func TestResponsiveViewsStayWithinTerminal(t *testing.T) {
 	m.width = 120
 	m.height = 36
 	m.section = "Overview"
-	if !strings.Contains(m.View().Content, "Database") || !strings.Contains(m.View().Content, "Outbox") {
-		t.Fatal("wide sidebar missing user-focused groups")
+	if strings.Contains(m.View().Content, "WORKSPACE") {
+		t.Fatal("focused screen contains sidebar")
 	}
 	if destination := os.Getenv("HYPERCUBE_TUI_SNAPSHOTS"); destination != "" {
 		var snapshots strings.Builder

@@ -16,6 +16,10 @@ import (
 
 // field describes one typed, editable argument.
 type field struct {
+	// Description explains this input without repeating shortcuts.
+	Description string
+	// ChoiceDescriptions explains each highlighted choice by its stable value.
+	ChoiceDescriptions map[string]string
 	// Label is the user-facing argument name.
 	Label string
 	// Flag is the CLI flag name; empty denotes a positional value.
@@ -32,6 +36,8 @@ type field struct {
 
 // operation defines one supported CLI action.
 type operation struct {
+	// Description explains the effects of selecting this operation.
+	Description string
 	// Name is the palette and form label.
 	Name string
 	// Args is the immutable command prefix.

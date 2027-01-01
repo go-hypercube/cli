@@ -165,6 +165,7 @@ func heartbeat() tea.Cmd {
 
 // Update handles terminal events without running IO on the renderer goroutine.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	defer m.resize()
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -863,14 +864,16 @@ func (m *model) updateLogs() {
 	}
 }
 
-// resize reserves stable header/footer space and a sidebar on wide terminals.
+// bodyHeight returns the available space below the single-line screen title.
+func (m *model) bodyHeight() int {
+	return measureLayout(m.width, m.height, m.selectionInfo()).BodyHeight
+}
+
+// resize sizes owned viewports using the same geometry as the frame renderer.
 func (m *model) resize() {
-	width := m.width - 4
-	if m.width >= 100 {
-		width -= 23
-	}
-	m.viewport.SetWidth(max(1, width))
-	m.viewport.SetHeight(max(1, m.height-17))
+	layout := measureLayout(m.width, m.height, m.selectionInfo())
+	m.viewport.SetWidth(layout.BodyWidth)
+	m.viewport.SetHeight(max(1, layout.BodyHeight-8))
 }
 
 // operationSection groups all command forms into user-facing destinations.
