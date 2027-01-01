@@ -219,7 +219,9 @@ func TestDestructiveActionRequiresReviewAndConfirmation(t *testing.T) {
 	executed := make(chan []string, 1)
 	m := testModel(t, func(_ context.Context, args []string, _ io.Writer) error { executed <- args; return nil })
 	m.openOperation("Migrate down")
-	m.key(press("enter"))
+	for i := 0; i < 10 && !m.form.Review; i++ {
+		m.key(press("enter"))
+	}
 	if !m.form.Review {
 		t.Fatal("did not enter review")
 	}
@@ -339,7 +341,9 @@ func TestSwitchStopsTasksBeforeChangingProject(t *testing.T) {
 		close(stopped)
 		return ctx.Err()
 	})
-	m.launch([]string{"--project", m.project, "serve"})
+	if _, err := m.launch([]string{"--project", m.project, "serve"}); err != nil {
+		t.Fatal(err)
+	}
 	<-started
 	previous := m.project
 	next := testProject(t)
@@ -426,8 +430,8 @@ func TestResponsiveViewsStayWithinTerminal(t *testing.T) {
 	m.width = 120
 	m.height = 36
 	m.section = "Overview"
-	if !strings.Contains(m.View().Content, "Database") || !strings.Contains(m.View().Content, "Outbox") {
-		t.Fatal("wide sidebar missing user-focused groups")
+	if strings.Contains(m.View().Content, "WORKSPACE") {
+		t.Fatal("focused screen contains sidebar")
 	}
 	if destination := os.Getenv("HYPERCUBE_TUI_SNAPSHOTS"); destination != "" {
 		var snapshots strings.Builder
@@ -494,7 +498,9 @@ func TestRestartCannotCrossSelectedProject(t *testing.T) {
 	executed := make(chan []string, 3)
 	m := testModel(t, func(_ context.Context, args []string, _ io.Writer) error { executed <- args; return nil })
 	original := m.project
-	m.launch([]string{"--project", original, "routes"})
+	if _, err := m.launch([]string{"--project", original, "routes"}); err != nil {
+		t.Fatal(err)
+	}
 	m.tasks.wg.Wait()
 	<-executed
 	m.project = testProject(t)
@@ -545,7 +551,9 @@ func TestReviewedInvocationIsDiscardedOnProjectSwitch(t *testing.T) {
 	m := testModel(t, nil)
 	previous := m.project
 	m.openOperation("Migrate down")
-	m.formKey(press("enter"))
+	for i := 0; i < 10 && !m.form.Review; i++ {
+		m.formKey(press("enter"))
+	}
 	old := append([]string(nil), m.form.Args...)
 	if !m.form.Review {
 		t.Fatal("missing review")
@@ -556,7 +564,9 @@ func TestReviewedInvocationIsDiscardedOnProjectSwitch(t *testing.T) {
 	if m.project == previous || m.form != nil || m.pendingArgs != nil {
 		t.Fatal("project switch retained frozen invocation")
 	}
-	m.launch(old)
+	if _, err := m.launch(old); err == nil {
+		t.Fatal("old project invocation accepted")
+	}
 	if !strings.Contains(m.notice, "previous project") {
 		t.Fatal("central invocation project guard missing")
 	}

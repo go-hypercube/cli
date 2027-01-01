@@ -10,12 +10,18 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/huh/v2"
+
 	"github.com/go-hypercube/cli/internal/starter"
 	"golang.org/x/mod/module"
 )
 
 // field describes one typed, editable argument.
 type field struct {
+	// Description explains this input without repeating shortcuts.
+	Description string
+	// ChoiceDescriptions explains each highlighted choice by its stable value.
+	ChoiceDescriptions map[string]string
 	// Label is the user-facing argument name.
 	Label string
 	// Flag is the CLI flag name; empty denotes a positional value.
@@ -32,6 +38,8 @@ type field struct {
 
 // operation defines one supported CLI action.
 type operation struct {
+	// Description explains the effects of selecting this operation.
+	Description string
 	// Name is the palette and form label.
 	Name string
 	// Args is the immutable command prefix.
@@ -46,6 +54,26 @@ type operation struct {
 
 // form retains edit position and the review-stage invocation.
 type form struct {
+	// History contains only previous visible steps, bounded by the field catalog.
+	History []int
+	// Defaults retains initial or explicitly prefilled advanced settings.
+	Defaults map[int]string
+	// CommandDetails selects the separate literal argv review.
+	CommandDetails bool
+	// ReviewOffset scrolls long review settings on small terminals.
+	ReviewOffset int
+	// Drafts retains unfinished inputs across Back navigation.
+	Drafts map[int]string
+	// Width and Height retain the parent layout when moving between questions.
+	Width, Height int
+	// Editor owns the current standard form control.
+	Editor *huh.Form
+	// Draft previews the current input without accepting it into argv.
+	Draft string
+	// Advanced exposes execution controls after an explicit customization choice.
+	Advanced bool
+	// AdvancedDecided records whether the defaults/customization decision was accepted.
+	AdvancedDecided bool
 	// Operation is the selected action and its editable arguments.
 	Operation operation
 	// Focus identifies the currently edited field.
@@ -87,7 +115,7 @@ func operations() []operation {
 	output := func() field {
 		return field{Label: "json", Flag: "json", Value: "false", Choices: []string{"false", "true"}}
 	}
-	return []operation{
+	catalog := []operation{
 		{Name: "Serve", Args: []string{"serve"}, Fields: []field{textField("addr", ""), timeout()}, LongRunning: true},
 		{Name: "Routes", Args: []string{"routes"}, Fields: []field{output(), timeout()}},
 		{Name: "Migrate status", Args: []string{"migrate", "status"}, Fields: []field{ns(), output(), timeout()}},
@@ -108,6 +136,10 @@ func operations() []operation {
 		{Name: "Scaffold", Args: []string{"make"}, Fields: []field{{Label: "kind", Choices: []string{"migration", "seeder", "handler", "job", "command"}, Required: true}, {Label: "name", Required: true}}},
 		{Name: "Create project", Args: []string{"new"}, Fields: []field{{Label: "directory", Required: true}, {Label: "module", Flag: "module", Required: true}, choiceField("database", "none", "sqlite", "postgres", "mysql"), choiceField("cache", "memory", "sql", "redis", "valkey"), choiceField("queue", "none", "memory", "sql", "redis", "valkey", "rabbitmq", "sqs"), choiceField("storage", "none", "local", "s3"), choiceField("outbox", "false", "true"), choiceField("inspect", "false", "true"), choiceField("inspect-store", "memory", "sql"), textField("framework-version", starter.FrameworkVersion), durationField("install-timeout", "5m")}},
 	}
+	for i := range catalog {
+		describe(&catalog[i])
+	}
+	return catalog
 }
 
 // prepareForm clones an operation and appends launcher timeout controls.
@@ -116,7 +148,16 @@ func prepareForm(op operation) *form {
 	if len(op.Args) > 0 && op.Args[0] != "new" {
 		op.Fields = append(op.Fields, durationField("build-timeout", "5m"), durationField("shutdown-timeout", "2m"))
 	}
-	return &form{Operation: op}
+	describe(&op)
+	f := &form{Operation: op}
+	f.captureDefaults()
+	fields := f.visibleFields()
+	if len(fields) == 0 {
+		f.Focus = len(op.Fields)
+	} else {
+		f.Focus = fields[0]
+	}
+	return f
 }
 
 // validateField validates a typed value before any process or file write.
@@ -276,7 +317,11 @@ func prefillCreate(f *form, args []string) {
 			}
 		}
 	}
+	f.captureDefaults()
 }
+
+// ErrProjectNotFound identifies ordinary startup outside a generated project.
+var ErrProjectNotFound = errors.New("no generated project found")
 
 // projectPath resolves an existing generated project without invoking bootstrap.
 func projectPath(path string) (string, error) {
@@ -302,7 +347,7 @@ func projectPath(path string) (string, error) {
 		}
 		parent := filepath.Dir(directory)
 		if parent == directory {
-			return "", errors.New("no .hypercube.json found; create a project first")
+			return "", ErrProjectNotFound
 		}
 		directory = parent
 	}

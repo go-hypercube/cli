@@ -30,11 +30,29 @@ Ordinary commands (`hypercube serve`, `hypercube migrate up`, `--json`, and
 fully specified `hypercube new ...`) continue to run directly. Redirected bare
 invocations print help; explicit `tui` requires terminal input and output.
 
-The workspace uses the framework's mint wireframe identity, standard terminal
-characters, keyboard navigation, and one active project. Use `--project` to
-select the initial project, `--no-motion` for static indicators, and `NO_COLOR=1`
-to disable color. A narrow terminal collapses the sidebar; below 60 columns or
-18 rows the resize notice leaves cancellation and exit available.
+The interface shows one full-screen step at a time. Without a project, choose
+Create project or Open project. With a project open, choose a category and then an
+action. Creation and command setup ask one question per screen; timeouts, version
+overrides and output settings are behind Advanced options. Review shows effective
+settings before anything runs. Use `v` on review to inspect the exact argument list.
+
+There is one bottom action bar. Information about the highlighted option appears
+directly above it and updates before you accept that option. Enter continues or
+executes the reviewed action; Esc goes Back and retains your draft. Ctrl+C cancels
+an unsubmitted flow, requests Quit from menus, or requests Stop on active task
+output. Exiting with active tasks requires an explicit confirmation. Inspect's
+Actions menu contains filters, refresh, pagination and connection settings.
+
+Successful creation offers Open project; it does not start the application.
+Failed or canceled generation preserves files and output for recovery and never
+restarts over an existing directory. All driver choices require explicit acceptance;
+Inspect and Outbox remain opt-in, and infrastructure migrations remain explicit.
+
+The interface uses standard Bubble Tea, Bubbles and Huh controls, terminal-native
+background colors, and one active project. Use `--project` to select the initial
+project, `--no-motion` for static indicators, and `NO_COLOR=1` to disable color.
+Below 60 columns or 18 rows, a resize notice preserves your current step and
+leaves cancellation and exit available.
 
 The workspace owns processes it starts. Leaving a screen keeps them running;
 exiting or switching projects stops and joins them. Running means a child process

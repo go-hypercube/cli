@@ -56,7 +56,7 @@ func TestTerminalWorkspacePTY(t *testing.T) {
 			n, err := master.Read(buffer)
 			if n > 0 && !announced {
 				output.Write(buffer[:n])
-				if strings.Contains(output.String(), "HYPERCUBE") {
+				if strings.Contains(output.String(), "Hypercube") {
 					announced = true
 					rendered <- struct{}{}
 				}
@@ -74,7 +74,7 @@ func TestTerminalWorkspacePTY(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("terminal did not render")
 	}
-	if _, err := master.WriteString("qy"); err != nil {
+	if _, err := master.WriteString("\x03"); err != nil {
 		t.Fatal(err)
 	}
 	select {
