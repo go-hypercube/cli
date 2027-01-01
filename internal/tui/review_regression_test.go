@@ -224,3 +224,16 @@ func TestPaletteRetainsProjectIndependentInspect(t *testing.T) {
 		t.Fatal("project-independent Inspect navigation was removed")
 	}
 }
+
+// TestFooterOnlyShowsChoiceNavigationOnChoices keeps the footer relevant to the current field.
+func TestFooterOnlyShowsChoiceNavigationOnChoices(t *testing.T) {
+	m := testModel(t, nil)
+	m.openOperation("Create project")
+	if strings.Contains(ansi.Strip(renderFooter(200, m.screenKeys())), "Choose") {
+		t.Fatal("text input advertises choice navigation")
+	}
+	m.form.Focus = 2
+	if !strings.Contains(ansi.Strip(renderFooter(200, m.screenKeys())), "Choose") {
+		t.Fatal("choice input has no navigation hint")
+	}
+}

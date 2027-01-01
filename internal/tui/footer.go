@@ -52,7 +52,11 @@ func (m *model) screenKeys() []key.Binding {
 		if m.form.Review {
 			return []key.Binding{binding("enter", "Enter", "Execute"), binding("esc", "Esc", "Edit"), binding("pgdown", "PgUp/Down", "Scroll"), binding("v", "v", "Command")}
 		}
-		return []key.Binding{binding("enter", "Enter", "Continue"), back, binding("ctrl+c", "Ctrl+C", "Cancel"), binding("down", "Up/Down", "Choose")}
+		keys := []key.Binding{binding("enter", "Enter", "Continue"), back, binding("ctrl+c", "Ctrl+C", "Cancel")}
+		if m.form.Focus == len(m.form.Operation.Fields) || len(m.form.Operation.Fields[m.form.Focus].Choices) > 0 {
+			keys = append(keys, binding("down", "Up/Down", "Choose"))
+		}
+		return keys
 	}
 	if m.palette {
 		return []key.Binding{enter, back, binding("down", "Up/Down", "Choose")}
